@@ -213,10 +213,9 @@ final class AppraisalCalculator
             } elseif ((int) $type->category_id === 25 || $isIce || str_contains(mb_strtolower((string) ($type->group_name ?? '')), 'ore')) {
                 $recipeTypeId = (int) $oreRecipeTypeIds->get((int) $type->type_id, (int) $type->type_id);
                 $recipe = $oreMaterials->get($recipeTypeId, collect());
-                $isCompressedRefiningItem = str_starts_with(mb_strtolower($type->type_name), 'compressed ');
-                // Compressed ore and ice refine as a 100-unit batch. Price each
-                // submitted unit as one hundredth of that full batch's refined value.
-                $portionSize = $isCompressedRefiningItem ? 100 : max(1, (int) ($type->portion_size ?? 1));
+                // SDE portion_size is the input quantity for one refining batch.
+                // It is 100 for compressed ore, while compressed ice can be 1.
+                $portionSize = max(1, (int) ($type->portion_size ?? 1));
                 $batches = max(1, (int) ceil($pricingQuantity / $portionSize));
                 $batchValueScale = $pricingQuantity / ($batches * $portionSize);
                 if ($recipe->isEmpty()) {
