@@ -32,7 +32,7 @@ class RefreshJitaPrices extends Command
         if ($this->option('fast') || $this->option('special')) {
             return $this->refreshTypeIds(
                 $this->specialRefreshTypeIds(),
-                'Worker 3 minerals, moon materials, and ice products',
+                'Worker 3 refined materials and compressed ore/ice references',
                 $refresher
             );
         }
@@ -79,14 +79,21 @@ class RefreshJitaPrices extends Command
 
     private function specialRefreshTypeIds(): array
     {
-        // Worker 3 pulls buy books only for refined commodities. Ore and ice
-        // prices are derived from their SDE refine recipes and these inputs.
+        // Worker 3 pulls refined commodities for derived ore/ice pricing, plus
+        // compressed ore and ice buy books for transparent appraisal percentages.
         return DB::table('eve_item_types as t')
             ->leftJoin('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
             ->where('t.published', true)
             ->where('t.type_name', 'not like', '%Kangite%')
             ->where(function ($query): void {
                 $query->whereIn('g.group_name', ['Mineral', 'Moon Materials', 'Ice Product'])
+                    ->orWhere(function ($compressed): void {
+                        $compressed->where('t.type_name', 'like', 'Compressed %')
+                            ->where(function ($group): void {
+                                $group->where('g.category_name', 'Asteroid')
+                                    ->orWhere('g.group_name', 'like', '%ice%');
+                            });
+                    })
                     ->orWhereIn('t.type_name', [
                         'Helium Isotopes',
                         'Hydrogen Isotopes',
@@ -144,7 +151,7 @@ class RefreshJitaPrices extends Command
         $result = $refresher->refreshTypes($typeIds);
         $this->info($label . ': saved buy books for ' . $result['saved'] . ' of ' . count($typeIds) . ' types; ' . $result['failed'] . ' failed.');
 
-        if ($label === 'Worker 3 minerals, moon materials, and ice products' && $result['failed'] === 0) {
+        if ($label === 'Worker 3 refined materials and compressed ore/ice references' && $result['failed'] === 0) {
             $derived = app(\App\Services\JitaRefinedOrePriceUpdater::class)->refresh();
             $this->info('Worker 3 derived refined batch prices: saved ' . $derived['saved'] . '; skipped ' . $derived['skipped'] . ' items with missing recipes or buy depth.');
         }

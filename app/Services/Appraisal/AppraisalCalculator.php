@@ -44,6 +44,34 @@ final class AppraisalCalculator
         $typeIds = $types->pluck('type_id')->map(fn ($id) => (int) $id)->unique()->values();
         $regionId = (string) config('buyback.region_id', '10000002');
 
+        // For transparent ore/ice payout percentages, compare the offer with
+        // the Jita buy price of the matching compressed item. This reference
+        // is separate from the refined-material price used to calculate payout.
+        $compressedNames = $types->map(fn ($type) => str_starts_with(mb_strtolower($type->type_name), 'compressed ')
+            ? $type->type_name : 'Compressed ' . $type->type_name)
+            ->unique()->values();
+        $compressedTypeIds = DB::table('eve_item_types as t')
+            ->join('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
+            ->where('t.published', true)
+            ->whereIn('t.type_name', $compressedNames)
+            ->where(function ($query): void {
+                $query->where('g.category_name', 'Asteroid')
+                    ->orWhere('g.group_name', 'like', '%ice%')
+                    ->orWhere('g.category_name', 'like', '%ice%');
+            })
+            ->get(['t.type_id', 't.type_name', 't.portion_size', 'g.category_name', 'g.group_name'])
+            ->keyBy(fn ($type) => mb_strtolower($type->type_name));
+        $compressedPrices = $compressedTypeIds->isEmpty() ? collect() : DB::table('market_price_current')
+            ->where('region_id', $regionId)
+            ->where('source', 'esi-jita-4-4')
+            ->whereIn('type_id', $compressedTypeIds->pluck('type_id'))
+            ->whereNotNull('buy_snapshot_id')
+            ->whereNotNull('buy_price')
+            ->where('buy_price', '>', 0)
+            ->orderByDesc('buy_snapshot_id')
+            ->get(['type_id', 'buy_price', 'buy_observed_at'])
+            ->unique('type_id')->keyBy('type_id');
+
         // Fetch all current buy prices in one query. Worker 3's derived row takes
         // precedence for ore and ice; all other items use the newest worker row.
         $priceRows = $typeIds->isEmpty() ? collect() : DB::table('market_price_current')
@@ -97,6 +125,14 @@ final class AppraisalCalculator
             $categoryName = (string) ($type->category_name ?? '');
             $market = $currentPrices[$typeId] ?? null;
             $unitPrice = $market ? (float) $market->buy_price : null;
+            $isOreOrIce = mb_strtolower($categoryName) === 'asteroid'
+                || str_contains(mb_strtolower((string) $type->group_name), 'ice');
+            $compressedName = str_starts_with(mb_strtolower($type->type_name), 'compressed ')
+                ? $type->type_name : 'Compressed ' . $type->type_name;
+            $compressedType = $compressedTypeIds->get(mb_strtolower($compressedName));
+            $compressedMarket = $compressedType ? $compressedPrices->get((int) $compressedType->type_id) : null;
+            $orePortionSize = max(1, (int) ($type->portion_size ?? 1));
+            $compressedReference = $compressedMarket ? (float) $compressedMarket->buy_price : null;
             $volumeM3 = max(0.0, (float) ($type->volume ?? 0));
             $grossValue = $unitPrice !== null ? round($unitPrice * $quantity, 2) : 0.0;
             $shippingCost = round($volumeM3 * $quantity * $shippingCostPerM3, 2);
@@ -166,8 +202,11 @@ final class AppraisalCalculator
                 'payout_value' => $payoutValue,
                 'shipping_cost' => $shippingCost,
                 'shipping_cost_per_m3' => $shippingCostPerM3,
-                'ore_jita_buy_price' => null,
-                'effective_rate_percent' => $grossValue > 0 ? round($payoutValue / $grossValue * 100, 4) : null,
+                'ore_jita_buy_price' => $isOreOrIce ? $compressedReference : null,
+                'is_ore_or_ice' => $isOreOrIce,
+                'effective_rate_percent' => $isOreOrIce && $compressedReference !== null && $compressedReference > 0
+                    ? round($payoutValue / ($compressedReference * $quantity / $orePortionSize) * 100, 4)
+                    : ($isOreOrIce ? null : ($grossValue > 0 ? round($payoutValue / $grossValue * 100, 4) : null)),
                 'category_id' => $categoryId,
                 'category_name' => $categoryName,
                 'rate_source' => $rateSource,

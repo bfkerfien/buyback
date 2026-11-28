@@ -98,6 +98,7 @@ class AppraisalController extends Controller
                         'shipping_cost_per_m3' => $line['shipping_cost_per_m3'] ?? 350,
                         'ore_jita_buy_price' => $line['ore_jita_buy_price'] ?? null,
                         'effective_rate_percent' => $line['effective_rate_percent'] ?? null,
+                        'is_ore_or_ice' => (bool) ($line['is_ore_or_ice'] ?? false),
                         'category_id' => $line['category_id'],
                         'category_name' => $line['category_name'],
                         'rate_source' => $line['rate_source'],

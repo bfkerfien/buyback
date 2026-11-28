@@ -186,16 +186,22 @@ class AppraisalComparisonController extends Controller
         }
 
         $sources = [];
-        foreach (['Holo' => 'holo_input'] as $source => $field) {
-            $input = trim((string) ($data[$field] ?? ''));
-            $sources[$source] = $input === '' ? [] : array_values(array_filter(
-                $this->resolveInput($input, $source, $field, $request, $parser),
+        $ownInventory = trim((string) ($data['marketbaiters_input'] ?? ''));
+        $holoInput = trim((string) ($data['holo_input'] ?? ''));
+        if ($ownInventory !== '') {
+            $sources['Holo'] = array_values(array_filter(
+                $this->appraiseHolo($ownInventory, $data['marketbaiters_pickup'], 'marketbaiters_input'),
+                fn ($item) => !ExcludedMissionOre::isExcluded($item['name'])
+                    && !str_contains(mb_strtolower($item['name']), 'kangite')
+            ));
+        } else {
+            $sources['Holo'] = $holoInput === '' ? [] : array_values(array_filter(
+                $this->resolveInput($holoInput, 'Holo', 'holo_input', $request, $parser),
                 fn ($item) => !ExcludedMissionOre::isExcluded($item['name'])
                     && !str_contains(mb_strtolower($item['name']), 'kangite')
             ));
         }
         $sources['EveBuyback'] = [];
-        $ownInventory = trim((string) ($data['marketbaiters_input'] ?? ''));
         $buybackCalculation = null;
         if ($ownInventory !== '') {
             $parsedOwnInventory = $parser->parse($ownInventory);
@@ -210,6 +216,9 @@ class AppraisalComparisonController extends Controller
                     'type_id' => (int) $line['type_id'],
                     'quantity' => (int) $line['quantity'],
                     'payout_percent' => (float) $line['payout_percent'],
+                    'effective_rate_percent' => $line['effective_rate_percent'],
+                    'ore_jita_buy_price' => $line['ore_jita_buy_price'],
+                    'is_ore_or_ice' => $line['is_ore_or_ice'],
                     'payout_base_value' => max(0, (float) $line['line_value'] - (float) $line['shipping_cost']),
                     'total_payout' => (float) $line['payout_value'],
                     'auto_calculated' => true,
@@ -302,6 +311,9 @@ class AppraisalComparisonController extends Controller
                 'buyback_name' => $buyback['name'] ?? null,
                 'quote_item_id' => isset($buyback['quote_item_id']) ? (int) $buyback['quote_item_id'] : null,
                 'quote_payout_percent' => isset($buyback['payout_percent']) ? (float) $buyback['payout_percent'] : null,
+                'buyback_effective_rate_percent' => isset($buyback['effective_rate_percent']) ? (float) $buyback['effective_rate_percent'] : null,
+                'buyback_rate_reference' => !empty($buyback['is_ore_or_ice']) ? 'compressed Jita buy' : 'Jita buy after shipping',
+                'buyback_ore_jita_buy_price' => isset($buyback['ore_jita_buy_price']) ? (float) $buyback['ore_jita_buy_price'] : null,
                 'payout_base_value' => isset($buyback['payout_base_value']) ? (float) $buyback['payout_base_value'] : null,
                 'recommended_payout_percent' => (!empty($buyback['type_id'])
                     && $highestReferencePayout !== null
@@ -327,6 +339,7 @@ class AppraisalComparisonController extends Controller
             'buyback_items' => count($sources['EveBuyback']),
             'marketbaiters_items' => count($sources['MarketBaiters'] ?? []),
             'marketbaiters_token' => $marketbaitersResult['token'] ?? null,
+            'holo_auto_appraised' => $ownInventory !== '',
             'buyback_auto_calculated' => $buybackCalculation !== null,
             'comparable_items' => $rows->whereIn('price_status', ['equal', 'buyback_higher', 'holo_higher'])->count(),
             'holo_higher' => $rows->where('price_status', 'holo_higher')->count(),
@@ -341,6 +354,90 @@ class AppraisalComparisonController extends Controller
             'total_payout_difference' => round($buybackTotalPayout - $holoTotalPayout, 2),
             'rows' => $rows,
         ]);
+    }
+
+    /** Submit the shared inventory to Holo's public appraisal form and parse its result table. */
+    private function appraiseHolo(string $inventory, string $pickup, string $field): array
+    {
+        $locationIds = [
+            '4-HWWF' => 1,
+            '3T7-M8' => 2,
+            'DBT-GB' => 3,
+            'X47L-Q' => 4,
+            'BKG-Q2' => 5,
+        ];
+        if (!isset($locationIds[$pickup])) {
+            throw ValidationException::withMessages([$field => 'Choose a Holo-supported pickup location.']);
+        }
+
+        $cookies = new \GuzzleHttp\Cookie\CookieJar;
+        $client = Http::withOptions(['cookies' => $cookies, 'allow_redirects' => true])
+            ->withHeaders(['User-Agent' => 'EveBuyback Appraisal Comparator'])
+            ->accept('text/html')
+            ->timeout(35);
+
+        try {
+            $page = $client->get('https://evebb.eu/');
+            if (!$page->successful()
+                || !preg_match('/name="form\[_token\]"\s+value="([^"]+)"/i', $page->body(), $tokenMatch)) {
+                throw new \RuntimeException('Holo appraisal form did not provide its session token.');
+            }
+            $response = $client->asForm()->post('https://evebb.eu/', [
+                'form' => [
+                    'location_id' => (string) $locationIds[$pickup],
+                    'appraisal' => $inventory,
+                    '_token' => html_entity_decode($tokenMatch[1], ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+                    'save' => '',
+                ],
+            ]);
+        } catch (\Throwable $e) {
+            throw ValidationException::withMessages([$field => 'Could not submit this inventory to Holo. Try again or paste Holo’s result manually.']);
+        }
+
+        if (!$response->successful()) {
+            throw ValidationException::withMessages([$field => 'Holo did not return an appraisal. Try again or paste Holo’s result manually.']);
+        }
+
+        $items = $this->parseHoloFormResult($response->body());
+        if (!$items) {
+            throw ValidationException::withMessages([$field => 'Holo returned no readable appraisal rows. Check the inventory and pickup, then try again.']);
+        }
+
+        return $items;
+    }
+
+    private function parseHoloFormResult(string $html): array
+    {
+        $items = [];
+        if (!preg_match_all('/<tr\b[^>]*>(.*?)<\/tr>/is', $html, $rows)) return [];
+
+        foreach ($rows[1] as $row) {
+            if (!preg_match('/<th\b[^>]*>(.*?)<\/th>/is', $row, $heading)
+                || !preg_match_all('/<td\b[^>]*>(.*?)<\/td>/is', $row, $cells)
+                || count($cells[1]) < 2) continue;
+
+            $headingHtml = $heading[1];
+            if (!preg_match_all('/<p\b[^>]*>(.*?)<\/p>/is', $headingHtml, $paragraphs)) continue;
+            $name = trim(html_entity_decode(strip_tags($paragraphs[1][0] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            $quantityText = trim(html_entity_decode(strip_tags($paragraphs[1][1] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            if ($name === '' || !preg_match('/^[0-9][0-9,]*$/', $quantityText)) continue;
+            $quantity = (int) str_replace(',', '', $quantityText);
+            if ($quantity < 1) continue;
+
+            $priceText = trim(html_entity_decode(strip_tags($cells[1][1]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            if (!preg_match('/([0-9][0-9,]*(?:\.[0-9]+)?)\s*ISK/i', $priceText, $priceMatch)) continue;
+            $unitPayout = (float) str_replace(',', '', $priceMatch[1]);
+            $basis = trim(html_entity_decode(strip_tags($cells[1][2] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            $items[] = [
+                'name' => $name,
+                'quantity' => $quantity,
+                'unit_payout' => $unitPayout,
+                'total_payout' => $unitPayout * $quantity,
+                'payout_basis' => $basis !== '' ? $basis : null,
+            ];
+        }
+
+        return $this->mergeHoloItems($items);
     }
 
     private function appraiseMarketBaiters(string $inventory, string $pickup, string $field): array
