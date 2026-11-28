@@ -52,7 +52,7 @@ printf '\nApplying database migrations before starting application traffic...\n'
 docker compose run --rm --no-deps app php artisan migrate --force
 
 printf '\nStarting application, web server, and market queue workers...\n'
-docker compose up -d --wait
+docker compose up -d --remove-orphans --wait
 # Worker 2 is intentionally paused while the three-worker backend is rolled out.
 docker compose stop worker-app >/dev/null 2>&1 || true
 
