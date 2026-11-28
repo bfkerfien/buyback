@@ -79,12 +79,13 @@ class RefreshJitaPrices extends Command
 
     private function specialRefreshTypeIds(): array
     {
-        $typeIds = DB::table('eve_item_types as t')
+        // Worker 3 pulls buy books only for refined commodities. Ore and ice
+        // prices are derived from their SDE refine recipes and these inputs.
+        return DB::table('eve_item_types as t')
             ->leftJoin('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
             ->where('t.published', true)
             ->where(function ($query): void {
-                $query->where('g.category_name', 'Asteroid')
-                    ->orWhereIn('g.group_name', ['Mineral', 'Moon Materials', 'Ice', 'Compressed Ice'])
+                $query->whereIn('g.group_name', ['Mineral', 'Moon Materials', 'Ice Product'])
                     ->orWhereIn('t.type_name', [
                         'Helium Isotopes',
                         'Hydrogen Isotopes',
@@ -98,18 +99,36 @@ class RefreshJitaPrices extends Command
             ->pluck('t.type_id')
             ->map(fn ($id) => (int) $id)
             ->all();
+    }
 
-        // Preserve the existing fast refresh coverage for PI recipe inputs/outputs.
-        $typeIds = array_merge(
-            $typeIds,
-            DB::table('eve_planet_schematics')->pluck('product_type_id')->all(),
-            DB::table('eve_planet_schematic_inputs')->pluck('type_id')->all()
-        );
-
-        return array_values(array_unique(array_filter(
-            array_map('intval', $typeIds),
-            fn (int $id) => $id > 0
-        )));
+    private function workerOneExcludedTypeIds(): array
+    {
+        return DB::table('eve_item_types as t')
+            ->leftJoin('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
+            ->where('t.published', true)
+            ->where(function ($query): void {
+                $query->where('g.category_name', 'Asteroid')
+                    ->orWhereIn('g.group_name', [
+                        'Compressed Ore',
+                        'Mineral',
+                        'Moon Materials',
+                        'Ice',
+                        'Compressed Ice',
+                        'Ice Product',
+                    ])
+                    ->orWhereIn('t.type_name', [
+                        'Helium Isotopes',
+                        'Hydrogen Isotopes',
+                        'Nitrogen Isotopes',
+                        'Oxygen Isotopes',
+                        'Strontium Clathrates',
+                        'Heavy Water',
+                        'Liquid Ozone',
+                    ]);
+            })
+            ->pluck('t.type_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
     }
 
     private function refreshTypeIds(array $typeIds, string $label, JitaMarketPriceRefresher $refresher): int
@@ -137,7 +156,7 @@ class RefreshJitaPrices extends Command
         $pages = 1;
         $orders = [];
         $prices = [];
-        $excludedTypeIds = array_fill_keys($this->specialRefreshTypeIds(), true);
+        $excludedTypeIds = array_fill_keys($this->workerOneExcludedTypeIds(), true);
 
         try {
             for ($page = 1; $page <= $pages; $page++) {
