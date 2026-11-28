@@ -1,6 +1,7 @@
 <?php
 
 use App\Jobs\RefreshJitaBuyPrices;
+use App\Jobs\RefreshPlanetaryInteractionPrices;
 use App\Jobs\RefreshSpecialJitaBuyPrices;
 use App\Http\Middleware\RequireActiveUser;
 use App\Http\Middleware\RequireAdmin;
@@ -30,6 +31,10 @@ return Application::configure(basePath: dirname(__DIR__))
         // Full Jita buy-order depth is refreshed hourly by its dedicated queue worker.
         $schedule->job(new RefreshJitaBuyPrices(), 'market-prices')
             ->hourlyAt(5)
+            ->onOneServer();
+
+        $schedule->job(new RefreshPlanetaryInteractionPrices(), 'planetary-prices')
+            ->everyTwentyMinutes()
             ->onOneServer();
 
         $schedule->job(new RefreshSpecialJitaBuyPrices(), 'special-prices')
