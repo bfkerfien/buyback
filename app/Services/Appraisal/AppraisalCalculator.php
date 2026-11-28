@@ -254,10 +254,13 @@ final class AppraisalCalculator
             } elseif ((int) $type->category_id === 25) {
                 $recipeTypeId = (int) $oreRecipeTypeIds->get((int) $type->type_id, (int) $type->type_id);
                 $recipe = $oreMaterials->get($recipeTypeId, collect());
-                $portionSize = max(1, (int) ($type->portion_size ?? 1));
-                $refiningInputQuantity = $pricingQuantity;
-                $batches = intdiv($refiningInputQuantity, $portionSize);
-                if ($recipe->isEmpty() || $batches < 1) {
+                $isCompressedRefiningItem = str_starts_with(mb_strtolower($type->type_name), 'compressed ');
+                // Compressed ore and ice refine as a 100-unit batch. Price each
+                // submitted unit as one hundredth of that full batch's refined value.
+                $portionSize = $isCompressedRefiningItem ? 100 : max(1, (int) ($type->portion_size ?? 1));
+                $batches = max(1, (int) ceil($pricingQuantity / $portionSize));
+                $batchValueScale = $pricingQuantity / ($batches * $portionSize);
+                if ($recipe->isEmpty()) {
                     $unresolvedTypes[] = $item['name'] . ' (missing SDE reprocessing recipe or incomplete batch quantity)';
                     continue;
                 }
@@ -320,7 +323,17 @@ final class AppraisalCalculator
                         'value' => $mineralValue - $shippingCost,
                     ];
                 }
-                $refinedLineValue = round($refinedLineValue, 2);
+                $refinedLineValue = round($refinedLineValue * $batchValueScale, 2);
+                $priceMultiplierBaseValue = round($priceMultiplierBaseValue * $batchValueScale, 2);
+                $priceMultiplierFixedCost = round($priceMultiplierFixedCost * $batchValueScale, 2);
+                foreach ($refinedMineralDetails as &$detail) {
+                    $detail['quantity'] = (int) floor($detail['quantity'] * $batchValueScale);
+                    $detail['volume_m3'] = $detail['quantity'] * (float) ($mineralTypes->get($detail['type_id'])->volume ?? 0);
+                    $detail['shipping_cost'] = round($detail['volume_m3'] * max(0, (float) DB::table('buyback_system_status')->where('status_key', 'ore_shipping_cost_per_m3')->value('status_value', 350)), 2);
+                    $detail['gross_value'] = round($detail['quantity'] * $detail['unit_price'] * $itemPriceMultiplier, 2);
+                    $detail['value'] = round($detail['gross_value'] * $detail['buy_percent'] / 100 - $detail['shipping_cost'], 2);
+                }
+                unset($detail);
                 $outputQuantity = count($refinedMineralDetails) === 1 ? (int) $refinedMineralDetails[0]['quantity'] : null;
                 $outputName = count($refinedMineralDetails) === 1 ? $refinedMineralDetails[0]['name'] : 'refined minerals';
                 $valuationMode = 'reprocessed';
