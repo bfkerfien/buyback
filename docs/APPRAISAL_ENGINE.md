@@ -6,7 +6,8 @@
 - Duplicate item lines are merged.
 - Item names resolve against the local `eve_item_types` table.
 - Appraisal uses the newest stored Jita-region market observation for each item.
-- Buy-side prices are the default; set `BUYBACK_PRICE_SIDE=sell` to use sell-side observations.
+- Appraisals use Jita buy orders and the marginal buy price at the required output quantity.
+- Ore, moon ore, ice, and compressed variants are valued from the full SDE reprocessing batch at the maximum 90.628% yield. Compressed ore and ice values are the refined batch value divided by 100; each refined output uses its buy price at the yielded quantity.
 - The payout defaults to 90% of gross market value; configure `BUYBACK_PAYOUT_PERCENT`.
 - Quotes persist item quantities, unit prices, line values, price source timestamps, and calculation settings.
 - Shareable quote route: `/q/{token}`.
