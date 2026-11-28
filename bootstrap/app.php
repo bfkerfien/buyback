@@ -1,5 +1,6 @@
 <?php
 
+use App\Jobs\RefreshJitaBuyPrices;
 use App\Http\Middleware\RequireActiveUser;
 use App\Http\Middleware\RequireAdmin;
 use Illuminate\Console\Scheduling\Schedule;
