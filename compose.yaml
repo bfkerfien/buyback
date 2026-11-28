@@ -42,6 +42,7 @@ services:
       - "traefik.http.services.buyback.loadbalancer.server.port=80"
 
   worker-app:
+    profiles: ["worker-2-paused"]
     build:
       context: .
       dockerfile: Dockerfile
@@ -67,6 +68,25 @@ services:
     environment:
       REDIS_QUEUE_RETRY_AFTER: "2100"
     command: ["php", "artisan", "queue:work", "--queue=market-prices", "--tries=1", "--timeout=1800", "--sleep=5", "--max-time=3600"]
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+    volumes:
+      - buyback-storage:/var/www/html/storage
+    networks:
+      - internal
+
+  worker-special:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      REDIS_QUEUE_RETRY_AFTER: "1000"
+    command: ["php", "artisan", "queue:work", "--queue=special-prices", "--tries=1", "--timeout=900", "--sleep=5", "--max-time=3600"]
     depends_on:
       db:
         condition: service_healthy
