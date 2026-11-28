@@ -12,6 +12,19 @@ class EveMailController extends Controller
     public function index(Request $request, CharacterMail $mail): View
     {
         $character = $this->mailCharacter($request);
+        if (!$character) {
+            $mailbox = [
+                'status' => 'missing_character',
+                'message' => 'Link My Eve Online to this Buyback account to open its mailbox.',
+                'mails' => [],
+                'page' => 1,
+                'pages' => 1,
+            ];
+            $message = null;
+
+            return view('eve-mail.index', compact('character', 'mailbox', 'message'));
+        }
+
         $page = max(1, min(10000, (int) $request->query('page', 1)));
         $mailbox = $mail->headers($character, $page);
         $message = null;
