@@ -32,7 +32,7 @@ class RefreshJitaPrices extends Command
         if ($this->option('fast') || $this->option('special')) {
             return $this->refreshTypeIds(
                 $this->specialRefreshTypeIds(),
-                'special commodity and PI market set',
+                'Worker 3 minerals, moon materials, and ice products',
                 $refresher
             );
         }
@@ -139,7 +139,13 @@ class RefreshJitaPrices extends Command
             return self::FAILURE;
         }
         $result = $refresher->refreshTypes($typeIds);
-        $this->info($label . ': saved prices for ' . $result['saved'] . ' of ' . count($typeIds) . ' types; ' . $result['failed'] . ' failed. Jita order-book depth was stored.');
+        $this->info($label . ': saved buy books for ' . $result['saved'] . ' of ' . count($typeIds) . ' types; ' . $result['failed'] . ' failed.');
+
+        if ($label === 'Worker 3 minerals, moon materials, and ice products' && $result['failed'] === 0) {
+            $derived = app(\App\Services\JitaRefinedOrePriceUpdater::class)->refresh();
+            $this->info('Worker 3 derived refined batch prices: saved ' . $derived['saved'] . '; skipped ' . $derived['skipped'] . ' items with missing recipes or buy depth.');
+        }
+
         return $result['failed'] === 0 ? self::SUCCESS : self::FAILURE;
     }
 
