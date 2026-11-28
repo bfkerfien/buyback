@@ -154,16 +154,37 @@ class AppraisalComparisonController extends Controller
         abort_unless($request->user()->isAdmin(), 403);
 
         $data = $request->validate([
-            'holo_input' => ['required', 'string', 'max:50000'],
-            'buyback_input' => ['required', 'string', 'max:50000'],
+            'holo_input' => ['nullable', 'string', 'max:50000'],
+            'buyback_input' => ['nullable', 'string', 'max:50000'],
+            'marketbaiters_input' => ['nullable', 'string', 'max:50000'],
+            'marketbaiters_pickup' => ['required_with:marketbaiters_input', 'in:4-HWWF,3T7-M8,DBT-GB,BKG-Q2,X47L-Q'],
         ]);
+
+        if (collect(['holo_input', 'buyback_input', 'marketbaiters_input'])
+            ->every(fn ($field) => trim((string) ($data[$field] ?? '')) === '')) {
+            throw ValidationException::withMessages(['marketbaiters_input' => 'Enter an appraisal inventory, Holo result or EveBuyback quote to compare.']);
+        }
 
         $sources = [];
         foreach (['Holo' => 'holo_input', 'EveBuyback' => 'buyback_input'] as $source => $field) {
-            $sources[$source] = array_values(array_filter(
-                $this->resolveInput($data[$field], $source, $field, $request, $parser),
+            $input = trim((string) ($data[$field] ?? ''));
+            $sources[$source] = $input === '' ? [] : array_values(array_filter(
+                $this->resolveInput($input, $source, $field, $request, $parser),
                 fn ($item) => !ExcludedMissionOre::isExcluded($item['name'])
                     && !str_contains(mb_strtolower($item['name']), 'kangite')
+            ));
+        }
+        $sources['MarketBaiters'] = [];
+        $marketbaitersResult = null;
+        if (trim((string) ($data['marketbaiters_input'] ?? '')) !== '') {
+            $marketbaitersResult = $this->appraiseMarketBaiters(
+                $data['marketbaiters_input'],
+                $data['marketbaiters_pickup'],
+                'marketbaiters_input'
+            );
+            $sources['MarketBaiters'] = array_values(array_filter(
+                $marketbaitersResult['items'],
+                fn ($item) => !ExcludedMissionOre::isExcluded($item['name'])
             ));
         }
 
@@ -176,6 +197,7 @@ class AppraisalComparisonController extends Controller
         $rows = $names->map(function ($key) use ($indexed) {
             $holo = $indexed['Holo']->get($key);
             $buyback = $indexed['EveBuyback']->get($key);
+            $marketbaiters = $indexed['MarketBaiters']->get($key);
             $quantities = [
                 'holo' => (int) ($holo['quantity'] ?? 0),
                 'buyback' => (int) ($buyback['quantity'] ?? 0),
@@ -184,6 +206,8 @@ class AppraisalComparisonController extends Controller
                 ? (float) $holo['unit_payout'] : null;
             $buybackPayout = isset($buyback['unit_payout']) && (float) $buyback['unit_payout'] > 0
                 ? (float) $buyback['unit_payout'] : null;
+            $marketbaitersPayout = isset($marketbaiters['unit_payout']) && (float) $marketbaiters['unit_payout'] > 0
+                ? (float) $marketbaiters['unit_payout'] : null;
             $comparable = $holoPayout !== null && $buybackPayout !== null;
             $difference = $comparable ? $buybackPayout - $holoPayout : null;
             $differencePercent = $comparable && $holoPayout > 0
@@ -192,13 +216,20 @@ class AppraisalComparisonController extends Controller
                 : (abs($difference) < 0.005 ? 'equal'
                 : ($difference > 0 ? 'buyback_higher' : 'holo_higher'));
             return [
-                'name' => $holo['name'] ?? $buyback['name'],
+                'name' => $holo['name'] ?? $buyback['name'] ?? $marketbaiters['name'] ?? '',
                 'holo_quantity' => $quantities['holo'],
                 'buyback_quantity' => $quantities['buyback'],
+                'marketbaiters_quantity' => (int) ($marketbaiters['quantity'] ?? 0),
                 'holo_total_payout' => isset($holo['total_payout']) ? (float) $holo['total_payout'] : null,
                 'holo_unit_payout' => $holoPayout,
                 'holo_payout_basis' => $holo['payout_basis'] ?? null,
                 'buyback_total_payout' => isset($buyback['total_payout']) ? (float) $buyback['total_payout'] : null,
+                'marketbaiters_total_payout' => isset($marketbaiters['total_payout']) ? (float) $marketbaiters['total_payout'] : null,
+                'marketbaiters_unit_payout' => $marketbaitersPayout,
+                'marketbaiters_difference_per_unit_vs_holo' => $marketbaitersPayout !== null && $holoPayout !== null
+                    ? $marketbaitersPayout - $holoPayout : null,
+                'marketbaiters_difference_per_unit_vs_buyback' => $marketbaitersPayout !== null && $buybackPayout !== null
+                    ? $marketbaitersPayout - $buybackPayout : null,
                 'type_id' => isset($buyback['type_id']) ? (int) $buyback['type_id'] : null,
                 'buyback_name' => $buyback['name'] ?? null,
                 'quote_item_id' => isset($buyback['quote_item_id']) ? (int) $buyback['quote_item_id'] : null,
@@ -218,10 +249,13 @@ class AppraisalComparisonController extends Controller
 
         $holoTotalPayout = round($rows->sum(fn ($row) => $row['holo_total_payout'] ?? 0), 2);
         $buybackTotalPayout = round($rows->sum(fn ($row) => $row['buyback_total_payout'] ?? 0), 2);
+        $marketbaitersTotalPayout = round($rows->sum(fn ($row) => $row['marketbaiters_total_payout'] ?? 0), 2);
 
         return response()->json([
             'holo_items' => count($sources['Holo']),
             'buyback_items' => count($sources['EveBuyback']),
+            'marketbaiters_items' => count($sources['MarketBaiters'] ?? []),
+            'marketbaiters_token' => $marketbaitersResult['token'] ?? null,
             'comparable_items' => $rows->whereIn('price_status', ['equal', 'buyback_higher', 'holo_higher'])->count(),
             'holo_higher' => $rows->where('price_status', 'holo_higher')->count(),
             'buyback_higher' => $rows->where('price_status', 'buyback_higher')->count(),
@@ -229,9 +263,58 @@ class AppraisalComparisonController extends Controller
             'not_comparable' => $rows->where('price_status', 'not_comparable')->count(),
             'holo_total_payout' => $holoTotalPayout,
             'buyback_total_payout' => $buybackTotalPayout,
+            'marketbaiters_total_payout' => $marketbaitersResult === null ? null : $marketbaitersTotalPayout,
+            'marketbaiters_total_difference_vs_holo' => $marketbaitersResult === null || !$sources['Holo'] ? null : round($marketbaitersTotalPayout - $holoTotalPayout, 2),
+            'marketbaiters_total_difference_vs_buyback' => $marketbaitersResult === null || !$sources['EveBuyback'] ? null : round($marketbaitersTotalPayout - $buybackTotalPayout, 2),
             'total_payout_difference' => round($buybackTotalPayout - $holoTotalPayout, 2),
             'rows' => $rows,
         ]);
+    }
+
+    private function appraiseMarketBaiters(string $inventory, string $pickup, string $field): array
+    {
+        try {
+            $response = Http::acceptJson()->timeout(35)->post('https://marketbaiters.com/api/v1/appraise', [
+                'raw_input' => $inventory,
+                'price_type' => 'buy',
+                'pickup_system' => $pickup,
+                'language' => 'en',
+            ]);
+        } catch (\Throwable $e) {
+            throw ValidationException::withMessages([$field => 'Could not reach MarketBaiters. Try again or paste its appraisal result manually.']);
+        }
+
+        if (!$response->successful() || !is_array($response->json('items'))) {
+            $detail = $response->json('detail');
+            $message = is_string($detail) ? $detail : 'MarketBaiters did not return a readable appraisal.';
+            throw ValidationException::withMessages([$field => $message]);
+        }
+
+        $items = collect($response->json('items'))->map(function ($item) {
+            $quantity = max(0, (int) ($item['quantity'] ?? 0));
+            $payout = isset($item['payout']) ? (float) $item['payout'] : 0.0;
+            return [
+                'name' => (string) ($item['name'] ?? ''),
+                'type_id' => isset($item['type_id']) ? (int) $item['type_id'] : null,
+                'quantity' => $quantity,
+                'total_payout' => $payout,
+                'unit_payout' => $quantity > 0 ? $payout / $quantity : null,
+            ];
+        })->filter(fn ($item) => $item['name'] !== '' && $item['quantity'] > 0)
+            ->groupBy(fn ($item) => $this->key($item['name']))
+            ->map(function ($group) {
+                $item = $group->first();
+                $item['quantity'] = $group->sum('quantity');
+                $item['total_payout'] = $group->sum('total_payout');
+                $item['unit_payout'] = $item['quantity'] > 0 ? $item['total_payout'] / $item['quantity'] : null;
+                return $item;
+            })->values()->all();
+
+        if (!$items) {
+            throw ValidationException::withMessages([$field => 'MarketBaiters returned no recognized appraisal items.']);
+        }
+
+        return ['items' => $items, 'token' => $response->json('token')];
     }
 
     private function resolveInput(string $input, string $source, string $field, Request $request, InventoryParser $parser): array
