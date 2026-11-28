@@ -72,7 +72,7 @@ final class JitaMarketPriceRefresher
                         'region_id' => (string) config('buyback.region_id', '10000002'),
                         'source' => 'esi-jita-4-4',
                         'buy_price' => $buy,
-                        'sell_price' => $sell,
+                        'sell_price' => null,
                         'observed_at' => $now,
                         'created_at' => $now,
                         'updated_at' => $now,
@@ -105,7 +105,7 @@ final class JitaMarketPriceRefresher
         $orders = [];
         for ($page = 1; $page <= $pages; $page++) {
             $response = $http->get("https://esi.evetech.net/latest/markets/{$regionId}/orders/", [
-                'order_type' => 'all',
+                'order_type' => 'buy',
                 'type_id' => $typeId,
                 'page' => $page,
             ])->throw();
@@ -114,7 +114,7 @@ final class JitaMarketPriceRefresher
                 if ((int) ($order['location_id'] ?? 0) !== $stationId) continue;
                 $price = (float) ($order['price'] ?? 0);
                 $volume = (int) ($order['volume_remain'] ?? 0);
-                if ($price <= 0 || $volume < 1) continue;
+                if ($price <= 0 || $volume < 1 || !((bool) ($order['is_buy_order'] ?? false))) continue;
                 $orders[] = [
                     'is_buy_order' => (bool) ($order['is_buy_order'] ?? false),
                     'price' => $price,
