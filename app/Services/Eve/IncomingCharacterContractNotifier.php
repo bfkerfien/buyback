@@ -24,9 +24,17 @@ class IncomingCharacterContractNotifier
      */
     public function poll(): array
     {
+        $pollMetrics = [
+            'pages' => 0,
+            'contracts_returned' => 0,
+            'incoming_contracts' => 0,
+            'notified' => 0,
+            'failed' => 0,
+        ];
         $webhook = (string) config('services.discord.contract_webhook');
 
         if ($webhook === '') {
+            $this->recordPollStatus('disabled', $pollMetrics);
             return ['status' => 'disabled', 'message' => 'Discord contract notifications are not configured in application config.'];
         }
 
@@ -35,6 +43,7 @@ class IncomingCharacterContractNotifier
             ->first();
 
         if (!$character) {
+            $this->recordPollStatus('missing_character', $pollMetrics);
             return ['status' => 'missing_character', 'message' => 'Link the personal EVE character named My Eve Online to Buyback before enabling notifications.'];
         }
 
@@ -44,6 +53,7 @@ class IncomingCharacterContractNotifier
         }
 
         if (!is_array($scopes) || !in_array(self::CONTRACT_SCOPE, $scopes, true)) {
+            $this->recordPollStatus('reauthorize', $pollMetrics);
             return ['status' => 'reauthorize', 'message' => 'My Eve Online must be re-authorized with esi-contracts.read_character_contracts.v1.'];
         }
 
@@ -68,9 +78,12 @@ class IncomingCharacterContractNotifier
                     ['page' => $page]
                 )->throw();
 
+                $pollMetrics['pages']++;
+                $contracts = $response->json() ?? [];
+                $pollMetrics['contracts_returned'] += count($contracts);
                 $pages = min(100, max(1, (int) $response->header('X-Pages', 1)));
 
-                foreach ($response->json() ?? [] as $contract) {
+                foreach ($contracts as $contract) {
                     $assigneeId = (int) ($contract['assignee_id'] ?? 0);
                     $acceptorId = (int) ($contract['acceptor_id'] ?? 0);
                     $issuerId = (int) ($contract['issuer_id'] ?? 0);
@@ -87,6 +100,8 @@ class IncomingCharacterContractNotifier
                     $incoming[] = $contract;
                 }
             }
+
+            $pollMetrics['incoming_contracts'] = count($incoming);
 
             $issuerIds = array_values(array_unique(array_filter(array_map(
                 fn (array $contract) => (int) ($contract['issuer_id'] ?? 0),
@@ -137,6 +152,8 @@ class IncomingCharacterContractNotifier
                     ['status_key' => self::BASELINE_COMPLETE_KEY],
                     ['status_value' => now()->toIso8601String(), 'created_at' => now(), 'updated_at' => now()]
                 );
+
+                $this->recordPollStatus('baseline', $pollMetrics);
 
                 return [
                     'status' => 'ok',
@@ -234,6 +251,10 @@ class IncomingCharacterContractNotifier
                 }
             }
 
+            $pollMetrics['notified'] = $notified;
+            $pollMetrics['failed'] = $failed;
+            $this->recordPollStatus($failed > 0 ? 'partial' : 'ok', $pollMetrics);
+
             return [
                 'status' => $failed > 0 ? 'partial' : 'ok',
                 'message' => 'Checked ' . count($incoming) . ' incoming personal contract(s); sent ' . $notified . ' Discord notification(s); ' . $failed . ' failed.',
@@ -243,7 +264,36 @@ class IncomingCharacterContractNotifier
             ];
         } catch (Throwable $exception) {
             report($exception);
+            $this->recordPollStatus('error', $pollMetrics, $exception);
             return ['status' => 'error', 'message' => 'EVE incoming-contract polling failed: ' . $exception->getMessage()];
+        }
+    }
+
+    /**
+     * Persist non-sensitive polling diagnostics so scheduled runs remain inspectable.
+     *
+     * @param array<string,int> $metrics
+     */
+    private function recordPollStatus(string $outcome, array $metrics, ?Throwable $exception = null): void
+    {
+        try {
+            DB::table('buyback_system_status')->updateOrInsert(
+                ['status_key' => 'discord_contract_poll_last'],
+                [
+                    'status_value' => json_encode([
+                        'checked_at' => now()->toIso8601String(),
+                        'outcome' => $outcome,
+                        ...$metrics,
+                        'error_class' => $exception ? class_basename($exception) : null,
+                    ], JSON_THROW_ON_ERROR),
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]
+            );
+        } catch (Throwable $loggingException) {
+            Log::warning('Failed to persist EVE contract polling diagnostics.', [
+                'exception' => class_basename($loggingException),
+            ]);
         }
     }
 
