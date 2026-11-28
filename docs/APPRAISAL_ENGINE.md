@@ -7,7 +7,7 @@
 - Item names resolve against the local `eve_item_types` table.
 - Appraisal uses the newest stored Jita-region market observation for each item.
 - Appraisals use Jita buy orders and the marginal buy price at the required output quantity.
-- Ore, moon ore, ice, and compressed variants are valued from the full SDE reprocessing batch at the maximum 90.628% yield. Compressed ore and ice values are the refined batch value divided by 100; each refined output uses its buy price at the yielded quantity.
+- Ore, moon ore, ice, and compressed variants are valued from the full SDE reprocessing batch at the maximum 90.628% yield. Batch size comes from each type's SDE `portion_size` (for example, 100 compressed ore units per batch and 1 compressed ice unit per batch); each refined output uses its buy price at the yielded quantity.
 - The payout defaults to 90% of gross market value; configure `BUYBACK_PAYOUT_PERCENT`.
 - Quotes persist item quantities, unit prices, line values, price source timestamps, and calculation settings.
 - Shareable quote route: `/q/{token}`.
