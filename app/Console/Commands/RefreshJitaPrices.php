@@ -155,7 +155,7 @@ class RefreshJitaPrices extends Command
 
     private function refreshAll(): int
     {
-        $this->info('Fetching The Forge market orders and retaining all orders located at Jita IV - Moon 4...');
+        $this->info('Fetching Jita IV - Moon 4 buy orders from The Forge...');
         $http = Http::withHeaders([
             'User-Agent' => config('buyback.eve_user_agent'),
             'X-Compatibility-Date' => config('buyback.esi_compatibility_date'),
@@ -170,7 +170,7 @@ class RefreshJitaPrices extends Command
         try {
             for ($page = 1; $page <= $pages; $page++) {
                 $response = $http->get("https://esi.evetech.net/latest/markets/{$regionId}/orders/", [
-                    'order_type' => 'all',
+                    'order_type' => 'buy',
                     'page' => $page,
                 ])->throw();
 
@@ -183,6 +183,7 @@ class RefreshJitaPrices extends Command
                     if ($typeId < 1 || $price <= 0 || $volume < 1) continue;
 
                     $isBuy = (bool) ($order['is_buy_order'] ?? false);
+                    if (!$isBuy) continue;
                     $orders[] = [
                         'type_id' => $typeId,
                         'region_id' => (string) $regionId,
@@ -191,12 +192,8 @@ class RefreshJitaPrices extends Command
                         'price' => $price,
                         'volume_remain' => $volume,
                     ];
-                    $prices[$typeId] ??= ['buy' => null, 'sell' => null];
-                    if ($isBuy) {
-                        $prices[$typeId]['buy'] = $prices[$typeId]['buy'] === null ? $price : max($prices[$typeId]['buy'], $price);
-                    } else {
-                        $prices[$typeId]['sell'] = $prices[$typeId]['sell'] === null ? $price : min($prices[$typeId]['sell'], $price);
-                    }
+                    $prices[$typeId] ??= ['buy' => null];
+                    $prices[$typeId]['buy'] = $prices[$typeId]['buy'] === null ? $price : max($prices[$typeId]['buy'], $price);
                 }
                 $this->output->write('.');
                 usleep(100000);
@@ -216,7 +213,7 @@ class RefreshJitaPrices extends Command
         $this->storeOrderBook($orders);
         $snapshots = [];
         foreach ($prices as $typeId => $price) {
-            $snapshots[] = ['type_id' => $typeId, 'buy_price' => $price['buy'], 'sell_price' => $price['sell']];
+            $snapshots[] = ['type_id' => $typeId, 'buy_price' => $price['buy'], 'sell_price' => null];
         }
         foreach (array_chunk($snapshots, 500) as $chunk) $this->storeSnapshots($chunk);
 
@@ -232,7 +229,7 @@ class RefreshJitaPrices extends Command
         }
 
         $this->newLine();
-        $this->info('Saved '.count($orders).' Jita IV - Moon 4 orders covering '.count($prices).' item types across '.$pages.' market pages.');
+        $this->info('Saved '.count($orders).' Jita IV - Moon 4 buy orders covering '.count($prices).' item types across '.$pages.' market pages.');
         return self::SUCCESS;
     }
 
