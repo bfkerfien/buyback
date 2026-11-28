@@ -45,23 +45,9 @@ class AppraisalController extends Controller
             return back()->withErrors(['inventory' => 'No ship hull lines were recognized. Non-ship entries are ignored.'])->withInput();
         }
 
-        // EVE SDE category "Ship" is authoritative. Modules, rigs, cargo, and other
-        // non-hull entries are skipped. Tech I hulls pay 84% and Tech II hulls
-        // pay 91.5% of Jita buy value; both are less 250,000 ISK per hull.
-        $result = $calculator->calculate($items, 'Ship', 84.0, true);
-
-        foreach ($result['lines'] as &$line) {
-            $rate = (float) ($line['payout_percent'] ?? 84.0);
-            $perHullDeduction = 250000 * (int) $line['quantity'];
-            $line['payout_value'] = max(
-                0,
-                round(($line['line_value'] * $rate / 100) - $perHullDeduction, 2)
-            );
-        }
-        unset($line);
-
-        $result['payout_value'] = round(array_sum(array_column($result['lines'], 'payout_value')), 2);
-        $result['fees'] = round($result['gross_value'] - $result['payout_value'], 2);
+        // Ship hulls use the same worker-maintained market price, shipping, and
+        // database payout rule as every other appraisal item.
+        $result = $calculator->calculate($items, 'Ship', null, true);
 
         return $this->saveQuote($request, $validated, $result, 'ship');
     }
@@ -77,9 +63,9 @@ class AppraisalController extends Controller
                 'origin_system' => $validated['origin_system'] ?? null,
                 'status' => 'priced',
                 'appraisal_kind' => $kind,
-                'price_source' => 'market_price_snapshots',
+                'price_source' => 'market_price_current',
                 'priced_at' => now(),
-                'calculation_version' => 1,
+                'calculation_version' => 2,
                 'gross_value' => $result['gross_value'],
                 'fees' => $result['fees'],
                 'payout_value' => $result['payout_value'],
@@ -108,6 +94,8 @@ class AppraisalController extends Controller
                         'price_multiplier_base_value' => $line['price_multiplier_base_value'] ?? 0,
                         'price_multiplier_fixed_cost' => $line['price_multiplier_fixed_cost'] ?? 0,
                         'payout_value' => $line['payout_value'],
+                        'shipping_cost' => $line['shipping_cost'] ?? 0,
+                        'shipping_cost_per_m3' => $line['shipping_cost_per_m3'] ?? 350,
                         'ore_jita_buy_price' => $line['ore_jita_buy_price'] ?? null,
                         'effective_rate_percent' => $line['effective_rate_percent'] ?? null,
                         'category_id' => $line['category_id'],

@@ -3,23 +3,20 @@
 namespace App\Services\Appraisal;
 
 use App\Services\Eve\ExcludedMissionOre;
-use App\Services\JitaMarketPriceRefresher;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 final class AppraisalCalculator
 {
-    private const MAX_REPROCESSING_YIELD = 0.90628;
-    public function __construct(private readonly JitaMarketPriceRefresher $priceRefresher)
-    {
-    }
-
+    /**
+     * Appraisals read the worker-maintained current-price table only. Ore and ice
+     * values already include their full refining calculation from Worker 3.
+     */
     public function calculate(array $parsedItems, ?string $requiredCategoryName = null, ?float $fixedPayoutPercent = null, bool $ignoreNonMatching = false): array
     {
-        // Mission-only ores and special variants are never accepted for buyback.
         $parsedItems = array_values(array_filter(
             $parsedItems,
-            fn ($item) => !ExcludedMissionOre::isExcluded($item['name'])
+            fn (array $item) => !ExcludedMissionOre::isExcluded($item['name'])
         ));
         if (!$parsedItems) {
             throw ValidationException::withMessages([
@@ -27,427 +24,170 @@ final class AppraisalCalculator
             ]);
         }
 
-        $names = array_column($parsedItems, 'name');
+        $names = array_values(array_unique(array_column($parsedItems, 'name')));
         $types = DB::table('eve_item_types as t')
             ->leftJoin('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
-            ->where('t.published', true)->whereIn('t.type_name', $names)
-            ->get(['t.type_id','t.type_name','t.group_id','t.meta_group_id','t.portion_size','g.category_id','g.category_name','g.group_name'])
-            ->keyBy(fn ($type) => mb_strtolower($type->type_name));
-
-        // Compressed ore is always valued from the mineral output of its
-        // corresponding uncompressed ore, never from the compressed ore market price.
-        // Keep the compressed type's SDE portion_size (for example, 100 units
-        // per refining batch) but use the base ore's mineral recipe and yields.
-        $compressedBaseNames = $types->filter(fn ($type) =>
-            str_starts_with(mb_strtolower($type->type_name), 'compressed ')
-        )->map(fn ($type) => trim(mb_substr($type->type_name, mb_strlen('Compressed '))))->unique()->values();
-        $baseOreTypes = $compressedBaseNames->isEmpty() ? collect() : DB::table('eve_item_types as t')
-            ->leftJoin('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
             ->where('t.published', true)
-            ->whereIn('t.type_name', $compressedBaseNames)
-            ->get(['t.type_id', 't.type_name', 't.portion_size', 'g.category_id', 'g.category_name', 'g.group_name'])
+            ->whereIn('t.type_name', $names)
+            ->get([
+                't.type_id', 't.type_name', 't.group_id', 't.meta_group_id', 't.volume',
+                'g.category_id', 'g.category_name', 'g.group_name',
+            ])
             ->keyBy(fn ($type) => mb_strtolower($type->type_name));
-        $oreRecipeTypeIds = $types->mapWithKeys(function ($type) use ($baseOreTypes) {
-            $baseName = str_starts_with(mb_strtolower($type->type_name), 'compressed ')
-                ? trim(mb_substr($type->type_name, mb_strlen('Compressed ')))
-                : null;
-            $baseType = $baseName !== null ? $baseOreTypes->get(mb_strtolower($baseName)) : null;
-            return [(int) $type->type_id => (int) ($baseType?->type_id ?? (str_starts_with(mb_strtolower($type->type_name), 'compressed ') ? 0 : $type->type_id))];
-        });
-        $oreMaterials = DB::table('eve_type_materials')
-            ->whereIn('type_id', $oreRecipeTypeIds->values()->unique())
-            ->get(['type_id', 'material_type_id', 'quantity'])
-            ->groupBy('type_id');
-        $mineralIds = $oreMaterials->flatten(1)->pluck('material_type_id')->unique()->values();
-        $mineralTypes = $mineralIds->isEmpty() ? collect() : DB::table('eve_item_types')
-            ->whereIn('type_id', $mineralIds)->where('published', true)
-            ->get(['type_id', 'type_name', 'volume'])->keyBy('type_id');
 
-                $piBuyRules = DB::table('appraisal_pi_buy_rules')->get()->keyBy('type_id');
-        $itemPriceMultipliers = DB::table('appraisal_item_price_overrides')->pluck('price_multiplier', 'type_id');
-        $mineralPricingSettings = DB::table('buyback_system_status')->where('status_key', 'like', 'mineral_buy_%')->pluck('status_value', 'status_key');
-        $icePricingSettings = DB::table('buyback_system_status')->where('status_key', 'like', 'ice_%')->pluck('status_value', 'status_key');
-        $gasPricingSettings = DB::table('buyback_system_status')->where('status_key', 'like', 'gas_%')->pluck('status_value', 'status_key');
-        $compressedGasTypes = DB::table('eve_item_types as t')
+        if ($requiredCategoryName !== null) {
+            $types = $types->filter(fn ($type) =>
+                mb_strtolower((string) $type->category_name) === mb_strtolower($requiredCategoryName)
+            );
+        }
+
+        $typeIds = $types->pluck('type_id')->map(fn ($id) => (int) $id)->unique()->values();
+        $regionId = (string) config('buyback.region_id', '10000002');
+
+        // Fetch all current buy prices in one query. Worker 3's derived row takes
+        // precedence for ore and ice; all other items use the newest worker row.
+        $priceRows = $typeIds->isEmpty() ? collect() : DB::table('market_price_current')
+            ->where('region_id', $regionId)
+            ->whereIn('type_id', $typeIds)
+            ->whereNotNull('buy_snapshot_id')
+            ->whereNotNull('buy_price')
+            ->where('buy_price', '>', 0)
+            ->orderByDesc('buy_snapshot_id')
+            ->get(['type_id', 'source', 'buy_price', 'buy_observed_at', 'buy_snapshot_id'])
+            ->groupBy('type_id');
+
+        $currentPrices = [];
+        foreach ($types as $type) {
+            $rows = $priceRows->get($type->type_id, collect());
+            $derived = $rows->first(fn ($row) => $row->source === 'derived-jita-refined-value');
+            $currentPrices[(int) $type->type_id] = $derived ?? $rows->first();
+        }
+
+        $payoutRules = DB::table('appraisal_payout_rules')->get()->keyBy('category_id');
+        $piBuyRules = DB::table('appraisal_pi_buy_rules')->get()->keyBy('type_id');
+        $systemSettings = DB::table('buyback_system_status')->pluck('status_value', 'status_key');
+        $gasNames = DB::table('eve_item_types as t')
             ->join('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
             ->where('t.published', true)
             ->where('g.group_name', 'Compressed Gas')
-            ->get(['t.type_id', 't.type_name'])
-            ->keyBy(fn ($gas) => mb_strtolower($gas->type_name));
-        $unresolvedTypes = [];
-        $unpricedTypes = [];
-        $unpricedItemReasons = [];
+            ->pluck('t.type_name')
+            ->flatMap(fn (string $name) => [
+                mb_strtolower($name),
+                mb_strtolower(preg_replace('/^Compressed /i', '', $name)),
+            ])->unique()->all();
+        $shippingCostPerM3 = max(0.0, (float) ($systemSettings->get('ore_shipping_cost_per_m3') ?? 350));
+        $defaultRate = (float) config('buyback.payout_percent', 87);
+
         $lines = [];
-        // Buyback quotes always use the Jita buy book and the marginal price at the required stack quantity.
-        $side = 'buy';
-        $defaultRate = 87.0;
-        $regionId = (string) config('buyback.region_id', '10000002');
-
-        $appraisedTypeIds = $types->filter(fn ($type) => $requiredCategoryName === null
-                || mb_strtolower((string) $type->category_name) === mb_strtolower($requiredCategoryName))
-            ->pluck('type_id');
-        $this->priceRefresher->registerForPriceRefresh($appraisedTypeIds->all());
-        $this->priceRefresher->registerForPriceRefresh($mineralIds->all());
-
+        $unresolvedTypes = [];
         foreach ($parsedItems as $item) {
-            $type = $types->get(mb_strtolower($item['name']));
+            $normalizedName = mb_strtolower($item['name']);
+            $type = $types->get($normalizedName);
             if (!$type) {
-                if (!$ignoreNonMatching) $unresolvedTypes[] = $item['name'];
+                if (!$ignoreNonMatching) {
+                    $unresolvedTypes[] = $item['name'];
+                }
                 continue;
             }
 
-            $itemPriceMultiplier = (float) $itemPriceMultipliers->get((int) $type->type_id, 1.0);
-            $priceMultiplierBaseValue = 0.0;
-            $priceMultiplierFixedCost = 0.0;
+            $quantity = max(1, (int) $item['quantity']);
+            $typeId = (int) $type->type_id;
+            $categoryId = (int) ($type->category_id ?? 0);
+            $categoryName = (string) ($type->category_name ?? '');
+            $market = $currentPrices[$typeId] ?? null;
+            $unitPrice = $market ? (float) $market->buy_price : null;
+            $volumeM3 = max(0.0, (float) ($type->volume ?? 0));
+            $grossValue = $unitPrice !== null ? round($unitPrice * $quantity, 2) : 0.0;
+            $shippingCost = round($volumeM3 * $quantity * $shippingCostPerM3, 2);
 
-            if ($requiredCategoryName !== null && mb_strtolower((string) $type->category_name) !== mb_strtolower($requiredCategoryName)) {
-                if (!$ignoreNonMatching) $unresolved[] = $item['name'] . ' (not in the ' . $requiredCategoryName . ' category)';
-                continue;
+            $rateSource = 'default';
+            $payoutPercent = $fixedPayoutPercent;
+            if ($payoutPercent === null && isset($payoutRules[$categoryId])) {
+                $payoutPercent = (float) $payoutRules[$categoryId]->payout_percent;
+                $rateSource = 'appraisal_payout_rules';
             }
 
-            $pricingType = $type;
-            $pricingQuantity = (int) $item['quantity'];
-            if (str_starts_with(mb_strtolower($type->type_name), 'compressed ')
-                && (int) $oreRecipeTypeIds->get((int) $type->type_id, 0) === 0) {
-                $unresolvedTypes[] = $item['name'] . ' (matching uncompressed base item is missing from the SDE)';
-                continue;
-            }
-            $valuationMode = 'market';
-            $outputQuantity = null;
-            $conversionRatio = null;
-            $refinedLineValue = null;
-            $refinedMineralDetails = [];
-            $customPayoutPercent = null;
-            $customRateSource = null;
-            $depth = null;
-            $isIce = in_array(mb_strtolower((string) ($type->group_name ?? '')), ['ice', 'compressed ice'], true);
-            $baseTypeName = str_starts_with(mb_strtolower($type->type_name), 'compressed ')
-                ? trim(mb_substr($type->type_name, mb_strlen('Compressed ')))
-                : $type->type_name;
-            $compressedGasName = str_starts_with(mb_strtolower($type->type_name), 'compressed ')
-                ? $type->type_name
-                : 'Compressed ' . $type->type_name;
-            $compressedGasType = $compressedGasTypes->get(mb_strtolower($compressedGasName));
-            $isGas = $compressedGasType !== null;
-            $isIceProduct = in_array(mb_strtolower($type->type_name), [
-                'nitrogen isotopes',
-                'heavy water',
-                'strontium clathrates',
-                'liquid ozone',
+            $isPi = $categoryId === 43 && in_array((int) $type->group_id, [1042, 1034, 1040, 1041], true);
+            $isMineral = mb_strtolower($categoryName) === 'material'
+                && in_array(mb_strtolower((string) $type->group_name), ['mineral', 'moon materials'], true);
+            $isIceProduct = in_array(mb_strtolower((string) $type->type_name), [
+                'nitrogen isotopes', 'oxygen isotopes', 'hydrogen isotopes', 'helium isotopes',
+                'heavy water', 'liquid ozone', 'strontium clathrates',
             ], true);
+            $isGas = in_array($normalizedName, $gasNames, true);
 
-            // Every gas type is valued against the stored Jita buy snapshot for its
-            // compressed counterpart. Only the configured payout percentage differs
-            // between compressed and uncompressed inventory submissions.
-            if ($isGas) {
-                $depth = max(1, $pricingQuantity);
-                $marketPrice = $this->snapshotJitaPrice((int) $compressedGasType->type_id, $regionId, 'buy', $depth);
-                if ($marketPrice === null) {
-                    $unpricedTypes[] = $item['name'] . ' (no stored Jita buy-price snapshot for its compressed gas reference)';
-                    $unpricedItemReasons[$item['name']] = 'No stored compressed-gas Jita buy-price snapshot is available yet.';
-                    continue;
+            if ($payoutPercent === null && $isMineral) {
+                $key = 'mineral_buy_percent_' . $typeId;
+                if ($systemSettings->has($key)) {
+                    $payoutPercent = (float) $systemSettings->get($key);
+                    $rateSource = 'mineral_buy_percent';
                 }
-                $unitPrice = $marketPrice['price'] * $itemPriceMultiplier;
-                $price = (object) [
-                    'source' => 'database-snapshot-jita-buy-' . $depth . '-unit-marginal',
-                    'observed_at' => $marketPrice['observed_at'],
-                ];
-                $lineValue = round($unitPrice * $pricingQuantity, 2);
-                $isCompressedGas = str_starts_with(mb_strtolower($type->type_name), 'compressed ');
-                $gasRateKey = $isCompressedGas
-                    ? 'gas_compressed_percent_' . (int) $type->type_id
-                    : 'gas_uncompressed_percent_' . (int) $type->type_id;
-                $globalGasRateKey = $isCompressedGas ? 'gas_compressed_percent' : 'gas_uncompressed_percent';
-                // Per-type overrides let admins tune individual raw gas prices
-                // against Holo without changing other gas types. The global rate
-                // remains the fallback for types without an individual override.
-                $customPayoutPercent = $gasPricingSettings->has($gasRateKey)
-                    ? (float) $gasPricingSettings->get($gasRateKey)
-                    : null;
-                $customRateSource = $isCompressedGas ? 'compressed_gas' : 'uncompressed_gas';
-                $valuationMode = 'gas_market';
-            } elseif ($isIceProduct) {
-                // Refined ice outputs (isotopes, Heavy Water, Liquid Ozone and
-                // Strontium Clathrates) remain directly valued from their own
-                // Jita buy orders. Regional ice ores themselves are handled by
-                // the shared SDE reprocessing path below, like asteroid and moon ore.
-                $typeId = (int) $type->type_id;
-                $depth = max(1, $pricingQuantity);
-                $marketPrice = $this->snapshotJitaPrice($typeId, $regionId, 'buy', $depth);
-
-                if ($marketPrice === null) {
-                    $unpricedTypes[] = $item['name']
-                        . ' (insufficient live Jita buy volume at configured '
-                        . number_format($depth) . '-unit quantity)';
-                    $unpricedItemReasons[$item['name']] = 'No stored Jita buy-price snapshot is available yet.';
-                    continue;
+            }
+            if ($payoutPercent === null && $isIceProduct) {
+                $key = 'ice_buy_percent_' . $typeId;
+                if ($systemSettings->has($key)) {
+                    $payoutPercent = (float) $systemSettings->get($key);
+                    $rateSource = 'ice_buy_percent';
                 }
-
-                $unitPrice = $marketPrice['price'] * $itemPriceMultiplier;
-                $price = (object) [
-                    'source' => 'database-snapshot-jita-buy-' . $depth . '-unit-quantity',
-                    'observed_at' => $marketPrice['observed_at'],
-                ];
-                $lineValue = round($unitPrice * $pricingQuantity, 2);
-
-                $defaultProductPercent = mb_strtolower($type->type_name) === 'heavy water'
-                    ? 10
-                    : 100;
-
-                $legacyPercentKey = match (mb_strtolower($type->type_name)) {
-                    'nitrogen isotopes' => 'ice_refined_nitrogen_percent',
-                    'liquid ozone' => 'ice_refined_ozone_percent',
-                    'strontium clathrates' => 'ice_refined_strontium_percent',
-                    default => null,
-                };
-
-                $legacyPercent = $legacyPercentKey !== null
-                    ? (float) $icePricingSettings->get($legacyPercentKey, $defaultProductPercent)
-                    : $defaultProductPercent;
-
-                $customPayoutPercent = $icePricingSettings->has('ice_buy_percent_' . $typeId)
-                    ? (float) $icePricingSettings->get('ice_buy_percent_' . $typeId)
-                    : null;
-                $customRateSource = 'individual_ice_product';
-                $valuationMode = 'ice_product_market';
-            } elseif ((int) $type->category_id === 25 || $isIce || str_contains(mb_strtolower((string) ($type->group_name ?? '')), 'ore')) {
-                $recipeTypeId = (int) $oreRecipeTypeIds->get((int) $type->type_id, (int) $type->type_id);
-                $recipe = $oreMaterials->get($recipeTypeId, collect());
-                // SDE portion_size is the input quantity for one refining batch.
-                // It is 100 for compressed ore, while compressed ice can be 1.
-                $portionSize = max(1, (int) ($type->portion_size ?? 1));
-                $batches = max(1, (int) ceil($pricingQuantity / $portionSize));
-                $batchValueScale = $pricingQuantity / ($batches * $portionSize);
-                if ($recipe->isEmpty()) {
-                    $unresolvedTypes[] = $item['name'] . ' (missing SDE reprocessing recipe or incomplete batch quantity)';
-                    continue;
+            }
+            if ($payoutPercent === null && $isGas) {
+                $compressed = str_starts_with(mb_strtolower($type->type_name), 'compressed ');
+                $key = ($compressed ? 'gas_compressed_percent_' : 'gas_uncompressed_percent_') . $typeId;
+                $globalKey = $compressed ? 'gas_compressed_percent' : 'gas_uncompressed_percent';
+                if ($systemSettings->has($key) || $systemSettings->has($globalKey)) {
+                    $payoutPercent = (float) $systemSettings->get($key, $systemSettings->get($globalKey));
+                    $rateSource = $systemSettings->has($key) ? 'gas_item_percent' : 'gas_percent';
                 }
-
-                $refinedLineValue = 0.0;
-                foreach ($recipe as $material) {
-                    $mineral = $mineralTypes->get($material->material_type_id);
-                    if (!$mineral) {
-                        $unresolvedTypes[] = $item['name'] . ' (missing refined material type ID ' . $material->material_type_id . ')';
-                        continue 2;
-                    }
-                    $yieldedQuantity = (int) floor((int) $material->quantity * $batches * self::MAX_REPROCESSING_YIELD);
-                    $mineralId = (int) $mineral->type_id;
-                    // Each refined output uses its yielded stack quantity for the
-                    // marginal Jita buy price. Ice outputs keep their own payout rate.
-                    $isIceRefiningProduct = in_array(mb_strtolower($mineral->type_name), [
-                        'heavy water',
-                        'liquid ozone',
-                        'strontium clathrates',
-                        'nitrogen isotopes',
-                        'oxygen isotopes',
-                        'hydrogen isotopes',
-                        'helium isotopes',
-                    ], true);
-
-                    if ($isIceRefiningProduct) {
-                        $depth = max(1, $yieldedQuantity);
-                        $buyPercent = (float) $icePricingSettings->get('ice_buy_percent_' . $mineralId, 87);
-                    } else {
-                        $depth = max(1, $yieldedQuantity);
-                        $buyPercent = (float) $mineralPricingSettings->get('mineral_buy_percent_' . $mineralId, 87);
-                    }
-
-                    $mineralPrice = $this->snapshotJitaPrice($mineralId, $regionId, 'buy', $depth);
-                    if ($mineralPrice === null) {
-                        $unpricedTypes[] = $mineral->type_name . ' (refined output for ' . $item['name'] . ': no stored Jita buy-price snapshot)';
-                        $unpricedItemReasons[$item['name']] = 'Missing Jita price for refined output ' . $mineral->type_name . '.';
-                        continue 2;
-                    }
-                    $priceMultiplierBaseValue += round($yieldedQuantity * $mineralPrice['price'] * $buyPercent / 100, 2);
-                    $grossMineralValue = round($yieldedQuantity * $mineralPrice['price'] * $itemPriceMultiplier, 2);
-                    $mineralValue = round($grossMineralValue * $buyPercent / 100, 2);
-                    $mineralVolume = (float) ($mineral->volume ?? 0);
-                    $shippingVolume = $yieldedQuantity * $mineralVolume;
-                    $shippingCostPerM3 = max(0, (float) DB::table('buyback_system_status')->where('status_key', 'ore_shipping_cost_per_m3')->value('status_value', 350));
-                    $shippingCost = round($shippingVolume * $shippingCostPerM3, 2);
-                    $priceMultiplierFixedCost += $shippingCost;
-                    $refinedLineValue += $mineralValue - $shippingCost;
-                    $refinedMineralDetails[] = [
-                        'type_id' => $mineralId,
-                        'name' => $mineral->type_name,
-                        'quantity' => $yieldedQuantity,
-                        'unit_price' => $mineralPrice['price'],
-                        'buy_percent' => $buyPercent,
-                        'price_depth' => $depth,
-                        'observed_at' => $mineralPrice['observed_at'],
-                        'volume_m3' => $shippingVolume,
-                        'shipping_cost' => $shippingCost,
-                        'gross_value' => $grossMineralValue,
-                        'value' => $mineralValue - $shippingCost,
-                    ];
-                }
-                $refinedLineValue = round($refinedLineValue * $batchValueScale, 2);
-                $priceMultiplierBaseValue = round($priceMultiplierBaseValue * $batchValueScale, 2);
-                $priceMultiplierFixedCost = round($priceMultiplierFixedCost * $batchValueScale, 2);
-                foreach ($refinedMineralDetails as &$detail) {
-                    $detail['quantity'] = (int) floor($detail['quantity'] * $batchValueScale);
-                    $detail['volume_m3'] = $detail['quantity'] * (float) ($mineralTypes->get($detail['type_id'])->volume ?? 0);
-                    $detail['shipping_cost'] = round($detail['volume_m3'] * max(0, (float) DB::table('buyback_system_status')->where('status_key', 'ore_shipping_cost_per_m3')->value('status_value', 350)), 2);
-                    $detail['gross_value'] = round($detail['quantity'] * $detail['unit_price'] * $itemPriceMultiplier, 2);
-                    $detail['value'] = round($detail['gross_value'] * $detail['buy_percent'] / 100 - $detail['shipping_cost'], 2);
-                }
-                unset($detail);
-                $outputQuantity = count($refinedMineralDetails) === 1 ? (int) $refinedMineralDetails[0]['quantity'] : null;
-                $outputName = count($refinedMineralDetails) === 1 ? $refinedMineralDetails[0]['name'] : 'refined minerals';
-                $valuationMode = 'reprocessed';
-                $unitPrice = $refinedLineValue / $pricingQuantity;
-                $price = (object) ['source' => 'database-snapshot-refined-outputs', 'observed_at' => collect($refinedMineralDetails)->pluck('observed_at')->filter()->max()];
-                $lineValue = $refinedLineValue;
-            } else {
-                $depth = max(1, $pricingQuantity);
-                $marketPrice = $this->snapshotJitaPrice((int) $type->type_id, $regionId, 'buy', $depth);
-                $unitPrice = $marketPrice['price'] ?? null;
-                $price = $marketPrice
-                    ? (object) ['source' => 'database-snapshot-jita-buy-' . $depth . '-unit-marginal', 'observed_at' => $marketPrice['observed_at']]
-                    : null;
-                if ($unitPrice === null || $unitPrice <= 0 || !$price) {
-                    $unpricedTypes[] = $item['name'] . ' (type ID ' . $type->type_id . ': no valid Jita price)';
-                    $unpricedItemReasons[$item['name']] = 'No stored Jita market-price snapshot is available yet.';
-                    continue;
-                }
-                $unitPrice = (float) $unitPrice * $itemPriceMultiplier;
-                $lineValue = round($unitPrice * $pricingQuantity, 2);
             }
-
-            // Customer-facing equivalent rate is calculated only for asteroid ore:
-            // compare the actual mineral-based offer per submitted ore unit with
-            // the current best Jita buy order for that same ore type. This is display
-            // metadata only; it never changes the mineral valuation or payout.
-            $oreJitaBuyPrice = null;
-            $effectiveRatePercent = null;
-            if ((int) $type->category_id === 25 && !$isIce && $valuationMode === 'reprocessed') {
-                // Read the latest stored Jita buy snapshot for display metadata.
-                $oreMarket = $this->snapshotJitaPrice((int) $type->type_id, $regionId, 'buy', null, 'esi-jita-4-4');
-                $oreJitaBuyPrice = $oreMarket['price'] ?? null;
+            if ($payoutPercent === null && $isPi && isset($piBuyRules[$typeId])) {
+                $payoutPercent = (float) $piBuyRules[$typeId]->buy_percent;
+                $rateSource = 'appraisal_pi_buy_rules';
             }
+            $payoutPercent ??= $defaultRate;
 
-            // Direct appraisals of standard minerals must use the same
-            // per-mineral payout setting as minerals produced by ore refining.
-            // Otherwise a mineral submitted on its own falls through to the
-            // Material category/default rate and can show a different percentage.
-            $isDirectMineral = mb_strtolower((string) ($type->category_name ?? '')) === 'material'
-                && mb_strtolower((string) ($type->group_name ?? '')) === 'mineral';
-            if ($isDirectMineral) {
-                $customPayoutPercent = $mineralPricingSettings->has('mineral_buy_percent_' . (int) $type->type_id)
-                    ? (float) $mineralPricingSettings->get('mineral_buy_percent_' . (int) $type->type_id)
-                    : null;
-                $customRateSource = 'individual_mineral';
-            }
-
-            // Individual item percentages win. Anything without an individual
-            // percentage uses the single 87% default; category pricing is disabled.
-            $piBuyRule = ((int) $type->category_id === 43
-                && in_array((int) $type->group_id, [1042, 1034, 1040, 1041], true))
-                ? $piBuyRules->get($type->type_id)
-                : null;
-            // Reprocessed ore/faction ice has already had each refined
-            // mineral's individual buyback percentage applied above. Applying
-            // the generic item payout rate again here double-discounts the
-            // entire refined basket (e.g. 87% × 87% = 75.69%).
-            // Its final rate must therefore be 100%; all pricing/rates are
-            // already reflected in $lineValue.
-            $isTechTwoShip = mb_strtolower((string) ($type->category_name ?? '')) === 'ship'
-                && (int) ($type->meta_group_id ?? 0) === 2;
-            if ($isTechTwoShip) {
-                $customRateSource = 'tech_ii_ship';
-            }
-            $rate = $valuationMode === 'reprocessed'
-                ? 100.0
-                : ($isTechTwoShip
-                    ? 91.5
-                    : ($customPayoutPercent
-                        ?? ($fixedPayoutPercent !== null ? $fixedPayoutPercent : (float) ($piBuyRule->buy_percent ?? $defaultRate))));
-            $effectiveCategoryId = $pricingType->category_id;
-            $effectiveCategoryName = $pricingType->category_name;
-
-            if ($valuationMode !== 'reprocessed') {
-                $priceMultiplierBaseValue = round(($lineValue / $itemPriceMultiplier) * $rate / 100, 2);
-            }
-            $payoutValue = round($lineValue * $rate / 100, 2);
-            if ($oreJitaBuyPrice !== null && $oreJitaBuyPrice > 0 && $pricingQuantity > 0) {
-                $effectiveRatePercent = round(($payoutValue / ($pricingQuantity * $oreJitaBuyPrice)) * 100, 4);
-            }
-
+            $netBeforePayout = max(0.0, $grossValue - $shippingCost);
+            $payoutValue = $unitPrice !== null ? round($netBeforePayout * $payoutPercent / 100, 2) : 0.0;
+            $missingPrice = $unitPrice === null;
             $lines[] = [
-                'type_id' => (int) $type->type_id,
+                'type_id' => $typeId,
                 'type_name' => $type->type_name,
-                'quantity' => (int) $item['quantity'],
-                // Equivalent value per submitted unit, including reprocessing conversions.
-                'unit_price' => round($lineValue / (int) $item['quantity'], 4),
-                'line_value' => $lineValue,
-                'payout_percent' => $rate,
-                'item_price_multiplier' => $itemPriceMultiplier,
-                'price_multiplier_base_value' => $priceMultiplierBaseValue,
-                'price_multiplier_fixed_cost' => $priceMultiplierFixedCost,
+                'quantity' => $quantity,
+                'unit_price' => $unitPrice ?? 0.0,
+                'line_value' => $grossValue,
+                'payout_percent' => $payoutPercent,
+                'item_price_multiplier' => 1.0,
+                'price_multiplier_base_value' => round($grossValue * $payoutPercent / 100, 2),
+                'price_multiplier_fixed_cost' => round($shippingCost * $payoutPercent / 100, 2),
                 'payout_value' => $payoutValue,
-                'ore_jita_buy_price' => $oreJitaBuyPrice,
-                'effective_rate_percent' => $effectiveRatePercent,
-                'category_id' => $effectiveCategoryId,
-                'category_name' => $effectiveCategoryName,
-                'meta_group_id' => (int) ($type->meta_group_id ?? 0),
-                'rate_source' => $customRateSource ?? ($fixedPayoutPercent !== null ? 'fixed' : ($piBuyRule ? 'individual_pi' : 'default')),
-                'source' => $price->source,
-                'observed_at' => $price->observed_at,
-                'valuation_mode' => $valuationMode,
-                'output_type_id' => $valuationMode === 'reprocessed' ? (int) $pricingType->type_id : null,
-                'output_name' => $valuationMode === 'reprocessed' ? $outputName : null,
-                'output_quantity' => $outputQuantity,
-                'conversion_ratio' => $conversionRatio,
-                'output_unit_price' => $unitPrice,
-                'refined_materials' => $refinedMineralDetails,
-            ];
-        }
-
-        // Keep every recognized item visible in the submitted appraisal. If its
-        // current market price is unavailable, save a zero-value line with an
-        // explicit marker so the member can exclude it and submit a fresh quote.
-        foreach ($unpricedItemReasons as $itemName => $reason) {
-            $type = $types->get(mb_strtolower($itemName));
-            if (!$type) continue;
-            $rate = (float) config('buyback.payout_percent', 87);
-            $lines[] = [
-                'type_id' => (int) $type->type_id,
-                'type_name' => $type->type_name,
-                'quantity' => (int) (collect($parsedItems)->firstWhere('name', $itemName)['quantity'] ?? 0),
-                'unit_price' => 0,
-                'line_value' => 0,
-                'payout_percent' => $rate,
-                'payout_value' => 0,
+                'shipping_cost' => $shippingCost,
+                'shipping_cost_per_m3' => $shippingCostPerM3,
                 'ore_jita_buy_price' => null,
-                'effective_rate_percent' => null,
-                'category_id' => $type->category_id,
-                'category_name' => $type->category_name,
-                'rate_source' => 'missing_price',
-                'source' => 'missing-market-price',
-                'observed_at' => null,
-                'valuation_mode' => 'missing_price',
+                'effective_rate_percent' => $grossValue > 0 ? round($payoutValue / $grossValue * 100, 4) : null,
+                'category_id' => $categoryId,
+                'category_name' => $categoryName,
+                'rate_source' => $rateSource,
+                'source' => $market->source ?? 'missing-market-price',
+                'observed_at' => $market->buy_observed_at ?? null,
+                'valuation_mode' => $missingPrice ? 'missing_price' : 'current_market_price',
                 'output_type_id' => null,
                 'output_name' => null,
                 'output_quantity' => null,
                 'conversion_ratio' => null,
-                'output_unit_price' => 0,
+                'output_unit_price' => $unitPrice ?? 0.0,
                 'refined_materials' => [],
-                'missing_price' => true,
-                'missing_price_reason' => $reason,
+                'missing_price' => $missingPrice,
+                'missing_price_reason' => $missingPrice ? 'No worker-maintained Jita buy price is available in market_price_current.' : null,
             ];
         }
 
-        $priceErrors = [];
         if ($unresolvedTypes) {
-            $priceErrors[] = 'These item types are missing from the imported published EVE SDE: ' . implode(', ', array_unique($unresolvedTypes)) . '. Re-import CCP types.jsonl and taxonomy.';
+            throw ValidationException::withMessages([
+                'inventory' => ['These item types are missing from the imported published EVE SDE: ' . implode(', ', array_unique($unresolvedTypes)) . '.'],
+            ]);
         }
-        if ($priceErrors) {
-            throw ValidationException::withMessages(['inventory' => $priceErrors]);
-        }
-
         if (!$lines) {
             $message = $ignoreNonMatching
-                ? 'No priced ship hulls were found in that paste. Non-ship entries are ignored; paste one or more published ship hull names and quantities.'
+                ? 'No priced ship hulls were found in that paste. Non-ship entries are ignored.'
                 : 'No recognized items were found to appraise.';
             throw ValidationException::withMessages(['inventory' => [$message]]);
         }
@@ -460,74 +200,9 @@ final class AppraisalCalculator
             'gross_value' => $gross,
             'fees' => round($gross - $payout, 2),
             'payout_value' => $payout,
-            'price_side' => $side,
-            'payout_percent' => $fixedPayoutPercent !== null ? $fixedPayoutPercent : $defaultRate,
+            'price_side' => 'buy',
+            'payout_percent' => $fixedPayoutPercent ?? $defaultRate,
             'region_id' => $regionId,
-        ];
-    }
-
-    /** Read the best bid or marginal price at the requested Jita order-book quantity. */
-    private function snapshotJitaPrice(int $typeId, string $regionId, string $side, ?int $depth = null, ?string $source = null): ?array
-    {
-        // A requested quantity means the marginal price at the Nth unit in the
-        // Jita IV - Moon 4 order book, not the best top-of-book price.
-        if ($depth !== null && $depth > 1) {
-            $isBuy = $side !== 'sell';
-            $locationId = (int) config('buyback.jita_station_id', 60003760);
-            $latest = DB::table('market_order_book_snapshots')
-                ->where('type_id', $typeId)
-                ->where('region_id', $regionId)
-                ->where('location_id', $locationId)
-                ->where('is_buy_order', $isBuy)
-                ->max('observed_at');
-
-            if (!$latest) {
-                return null;
-            }
-
-            $orders = DB::table('market_order_book_snapshots')
-                ->where('type_id', $typeId)
-                ->where('region_id', $regionId)
-                ->where('location_id', $locationId)
-                ->where('is_buy_order', $isBuy)
-                ->where('observed_at', $latest)
-                ->orderBy('price', $isBuy ? 'desc' : 'asc')
-                ->get(['price', 'volume_remain']);
-
-            $remaining = $depth;
-            foreach ($orders as $order) {
-                $volume = (int) $order->volume_remain;
-                if ($volume >= $remaining) {
-                    return ['price' => (float) $order->price, 'observed_at' => $latest];
-                }
-                $remaining -= $volume;
-            }
-
-            // Never silently substitute the best order when the configured
-            // depth is unavailable; that would materially overstate value.
-            return null;
-        }
-
-        $column = $side === 'sell' ? 'sell_price' : 'buy_price';
-        $snapshotIdColumn = $side === 'sell' ? 'sell_snapshot_id' : 'buy_snapshot_id';
-        $observedAtColumn = $side === 'sell' ? 'sell_observed_at' : 'buy_observed_at';
-        $snapshot = DB::table('market_price_current')
-            ->where('type_id', $typeId)
-            ->where('region_id', $regionId)
-            ->when($source !== null, fn ($query) => $query->where('source', $source))
-            ->whereNotNull($snapshotIdColumn)
-            ->whereNotNull($column)
-            ->where($column, '>', 0)
-            ->orderByDesc($snapshotIdColumn)
-            ->first([$column, $observedAtColumn]);
-
-        if (!$snapshot) {
-            return null;
-        }
-
-        return [
-            'price' => (float) $snapshot->{$column},
-            'observed_at' => $snapshot->{$observedAtColumn},
         ];
     }
 }
