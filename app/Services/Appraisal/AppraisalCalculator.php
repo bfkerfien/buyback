@@ -271,15 +271,8 @@ final class AppraisalCalculator
                     }
                     $yieldedQuantity = (int) floor((int) $material->quantity * $batches * 0.90628);
                     $mineralId = (int) $mineral->type_id;
-                    $defaultDepths = [
-                        'Tritanium' => 150000000, 'Pyerite' => 30000000, 'Mexallon' => 3000000,
-                        'Isogen' => 2000000, 'Nocxium' => 1000000, 'Zydrine' => 500000,
-                        'Megacyte' => 500000, 'Morphite' => 45000,
-                    ];
-                    // Ice refining outputs have their own admin-configured buyback
-                    // percentage and Jita depth. In particular, Heavy Water must use
-                    // ice_buy_percent_<typeId>; previously the ore-refining path
-                    // ignored that setting and always fell back to mineral pricing.
+                    // Each refined output uses its yielded stack quantity for the
+                    // marginal Jita buy price. Ice outputs keep their own payout rate.
                     $isIceRefiningProduct = in_array(mb_strtolower($mineral->type_name), [
                         'heavy water',
                         'liquid ozone',
