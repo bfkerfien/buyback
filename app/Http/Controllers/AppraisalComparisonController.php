@@ -424,10 +424,11 @@ class AppraisalComparisonController extends Controller
             $quantity = (int) str_replace(',', '', $quantityText);
             if ($quantity < 1) continue;
 
-            $priceText = trim(html_entity_decode(strip_tags($cells[1][1]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            // Holo's row has three <td>s: Buyback Price, pricing basis, Why.
+            $priceText = trim(html_entity_decode(strip_tags($cells[1][0]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
             if (!preg_match('/([0-9][0-9,]*(?:\.[0-9]+)?)\s*ISK/i', $priceText, $priceMatch)) continue;
             $unitPayout = (float) str_replace(',', '', $priceMatch[1]);
-            $basis = trim(html_entity_decode(strip_tags($cells[1][2] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            $basis = trim(html_entity_decode(strip_tags($cells[1][1] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
             $items[] = [
                 'name' => $name,
                 'quantity' => $quantity,
