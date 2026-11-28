@@ -322,7 +322,7 @@ final class AppraisalCalculator
             $effectiveRatePercent = null;
             if ((int) $type->category_id === 25 && !$isIce && $valuationMode === 'reprocessed') {
                 // Read the latest stored Jita buy snapshot for display metadata.
-                $oreMarket = $this->snapshotJitaPrice((int) $type->type_id, $regionId, 'buy');
+                $oreMarket = $this->snapshotJitaPrice((int) $type->type_id, $regionId, 'buy', null, 'esi-jita-4-4');
                 $oreJitaBuyPrice = $oreMarket['price'] ?? null;
             }
 
@@ -467,7 +467,7 @@ final class AppraisalCalculator
     }
 
     /** Read the best bid or marginal price at the requested Jita order-book quantity. */
-    private function snapshotJitaPrice(int $typeId, string $regionId, string $side, ?int $depth = null): ?array
+    private function snapshotJitaPrice(int $typeId, string $regionId, string $side, ?int $depth = null, ?string $source = null): ?array
     {
         // A requested quantity means the marginal price at the Nth unit in the
         // Jita IV - Moon 4 order book, not the best top-of-book price.
@@ -514,6 +514,7 @@ final class AppraisalCalculator
         $snapshot = DB::table('market_price_current')
             ->where('type_id', $typeId)
             ->where('region_id', $regionId)
+            ->when($source !== null, fn ($query) => $query->where('source', $source))
             ->whereNotNull($snapshotIdColumn)
             ->whereNotNull($column)
             ->where($column, '>', 0)
