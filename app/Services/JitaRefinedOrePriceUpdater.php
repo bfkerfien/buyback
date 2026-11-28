@@ -8,6 +8,13 @@ use Illuminate\Support\Facades\DB;
 final class JitaRefinedOrePriceUpdater
 {
     private const MAX_REPROCESSING_YIELD = 0.90628;
+    private const DEFAULT_REFINED_MATERIAL_DEPTH = 150000;
+    private const REFINED_MATERIAL_DEPTH_OVERRIDES = [
+        34 => 60000000, // Tritanium
+        35 => 7000000, // Pyerite
+        36 => 3500000, // Mexallon
+        37 => 1000000, // Isogen
+    ];
 
     /**
      * Store a derived one-item price for each ore and ice type from its full
@@ -83,7 +90,10 @@ final class JitaRefinedOrePriceUpdater
                     continue;
                 }
 
-                $market = $this->marginalJitaBuyPrice((int) $material->material_type_id, $yieldedQuantity);
+                $materialTypeId = (int) $material->material_type_id;
+                $marketDepth = self::REFINED_MATERIAL_DEPTH_OVERRIDES[$materialTypeId]
+                    ?? self::DEFAULT_REFINED_MATERIAL_DEPTH;
+                $market = $this->marginalJitaBuyPrice($materialTypeId, $marketDepth);
                 if ($market === null) {
                     $complete = false;
                     break;
