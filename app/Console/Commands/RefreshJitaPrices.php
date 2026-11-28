@@ -108,6 +108,7 @@ class RefreshJitaPrices extends Command
             ->where('t.published', true)
             ->where(function ($query): void {
                 $query->where('g.category_name', 'Asteroid')
+                    ->orWhere('g.category_name', 'Planetary Commodities')
                     ->orWhereIn('g.group_name', [
                         'Compressed Ore',
                         'Mineral',
