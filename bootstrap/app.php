@@ -32,7 +32,11 @@ return Application::configure(basePath: dirname(__DIR__))
             ->hourlyAt(5)
             ->onOneServer();
 
-        $schedule->job(new RefreshSpecialJitaBuyPrices(), 'special-prices')\n            ->everyFiveMinutes()\n            ->onOneServer();\n\n        // Check only the linked personal character named My Eve Online for
+        $schedule->job(new RefreshSpecialJitaBuyPrices(), 'special-prices')
+            ->everyFiveMinutes()
+            ->onOneServer();
+
+        // Check only the linked personal character named My Eve Online for
         // newly received personal contracts. This never queries corporation contracts.
         $schedule->command('buyback:notify-incoming-contracts')
             ->everyTwoMinutes()
