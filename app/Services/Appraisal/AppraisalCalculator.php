@@ -77,7 +77,8 @@ final class AppraisalCalculator
         $unpricedTypes = [];
         $unpricedItemReasons = [];
         $lines = [];
-        $side = config('buyback.price_side', 'buy');
+        // Buyback quotes always use the Jita buy book and the marginal price at the required stack depth.
+        $side = 'buy';
         $defaultRate = 87.0;
         $regionId = (string) config('buyback.region_id', '10000002');
 
@@ -157,7 +158,7 @@ final class AppraisalCalculator
             // compressed counterpart. Only the configured payout percentage differs
             // between compressed and uncompressed inventory submissions.
             if ($isGas) {
-                $depth = max(1, (int) $gasPricingSettings->get('gas_buy_depth', 50000));
+                $depth = max(1, $pricingQuantity);
                 $marketPrice = $this->snapshotJitaPrice((int) $compressedGasType->type_id, $regionId, 'buy', $depth);
                 if ($marketPrice === null) {
                     $unpricedTypes[] = $item['name'] . ' (no stored Jita buy-price snapshot for its compressed gas reference)';
@@ -187,7 +188,7 @@ final class AppraisalCalculator
                 // Standard ice without faction isotope outputs is valued directly
                 // from its stored Jita buy-price snapshot, preserving its individual rate.
                 $typeId = (int) $type->type_id;
-                $depth = max(1, (int) $icePricingSettings->get('ice_buy_depth_' . $typeId, 1000));
+                $depth = max(1, $pricingQuantity);
                 $marketPrice = $this->snapshotJitaPrice($typeId, $regionId, 'buy', $depth);
 
                 if ($marketPrice === null) {
@@ -212,10 +213,7 @@ final class AppraisalCalculator
                 // Jita buy orders. Regional ice ores themselves are handled by
                 // the shared SDE reprocessing path below, like asteroid and moon ore.
                 $typeId = (int) $type->type_id;
-                $depth = max(1, (int) $icePricingSettings->get(
-                    'ice_buy_depth_' . $typeId,
-                    1000
-                ));
+                $depth = max(1, $pricingQuantity);
                 $marketPrice = $this->snapshotJitaPrice($typeId, $regionId, 'buy', $depth);
 
                 if ($marketPrice === null) {
@@ -293,10 +291,10 @@ final class AppraisalCalculator
                     ], true);
 
                     if ($isIceRefiningProduct) {
-                        $depth = max(1, (int) $icePricingSettings->get('ice_buy_depth_' . $mineralId, 1000));
+                        $depth = max(1, $yieldedQuantity);
                         $buyPercent = (float) $icePricingSettings->get('ice_buy_percent_' . $mineralId, 87);
                     } else {
-                        $depth = max(1, (int) $mineralPricingSettings->get('mineral_buy_depth_' . $mineralId, $defaultDepths[$mineral->type_name] ?? 50000));
+                        $depth = max(1, $yieldedQuantity);
                         $buyPercent = (float) $mineralPricingSettings->get('mineral_buy_percent_' . $mineralId, 87);
                     }
 
@@ -337,19 +335,7 @@ final class AppraisalCalculator
                 $price = (object) ['source' => 'database-snapshot-refined-outputs', 'observed_at' => collect($refinedMineralDetails)->pluck('observed_at')->filter()->max()];
                 $lineValue = $refinedLineValue;
             } else {
-                $isDirectMineralForDepth = mb_strtolower((string) ($type->category_name ?? '')) === 'material'
-                    && mb_strtolower((string) ($type->group_name ?? '')) === 'mineral';
-                if ($isDirectMineralForDepth) {
-                    $defaultMineralDepths = [
-                        'Tritanium' => 150000000, 'Pyerite' => 30000000, 'Mexallon' => 3000000,
-                        'Isogen' => 2000000, 'Nocxium' => 1000000, 'Zydrine' => 500000,
-                        'Megacyte' => 500000, 'Morphite' => 45000,
-                    ];
-                    $depth = max(1, (int) $mineralPricingSettings->get(
-                        'mineral_buy_depth_' . (int) $type->type_id,
-                        $defaultMineralDepths[$type->type_name] ?? 50000
-                    ));
-                }
+                $depth = max(1, $pricingQuantity);
                 $priceColumn = $side === 'sell' ? 'sell_price' : 'buy_price';
                 if ($side === 'sell') {
                     $marketPrice = $this->snapshotJitaPrice((int) $type->type_id, $regionId, 'sell', $depth);
@@ -358,7 +344,7 @@ final class AppraisalCalculator
                 } else {
                     $marketPrice = $this->snapshotJitaPrice((int) $type->type_id, $regionId, 'buy', $depth);
                     $unitPrice = $marketPrice['price'] ?? null;
-                    $price = $marketPrice ? (object) ['source' => 'database-snapshot-jita-buy', 'observed_at' => $marketPrice['observed_at']] : null;
+                    $price = $marketPrice ? (object) ['source' => 'database-snapshot-jita-buy-' . $depth . '-unit-marginal', 'observed_at' => $marketPrice['observed_at']] : null;
                 }
                 if ($unitPrice === null || $unitPrice <= 0 || !$price) {
                     $unpricedTypes[] = $item['name'] . ' (type ID ' . $type->type_id . ': no valid Jita price)';
