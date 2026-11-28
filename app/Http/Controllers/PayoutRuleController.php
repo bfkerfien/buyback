@@ -15,7 +15,6 @@ class PayoutRuleController extends Controller
         $data = $request->validate([
             'type_id' => ['required', 'integer', 'min:1'],
             'buy_percent' => ['required', 'numeric', 'min:0.01', 'max:100'],
-            'price_depth' => ['required', 'integer', 'min:1', 'max:2000000000'],
         ]);
 
         $material = DB::table('eve_item_types as t')
@@ -32,7 +31,6 @@ class PayoutRuleController extends Controller
 
         foreach ([
             'mineral_buy_percent_' . $material->type_id => (string) $data['buy_percent'],
-            'mineral_buy_depth_' . $material->type_id => (string) $data['price_depth'],
         ] as $key => $value) {
             DB::table('buyback_system_status')->updateOrInsert(
                 ['status_key' => $key],
@@ -48,14 +46,13 @@ class PayoutRuleController extends Controller
             'details' => json_encode([
                 'material' => $material->type_name,
                 'buy_percent' => (float) $data['buy_percent'],
-                'price_depth' => (int) $data['price_depth'],
             ]),
             'ip_address' => $request->ip(),
             'created_at' => now(),
             'updated_at' => now(),
         ]);
 
-        return back()->with('status', $material->type_name . ' buy percentage and Jita depth saved.');
+        return back()->with('status', $material->type_name . ' buy percentage saved. Appraisal quantity now selects the marginal Jita buy price.');
     }
 
     public function storeOreShippingCost(Request $request): RedirectResponse
@@ -90,13 +87,11 @@ class PayoutRuleController extends Controller
         $data = $request->validate([
             'uncompressed_percent' => ['required', 'numeric', 'min:0.01', 'max:100'],
             'compressed_percent' => ['required', 'numeric', 'min:0.01', 'max:100'],
-            'price_depth' => ['required', 'integer', 'min:1', 'max:2000000000'],
         ]);
 
         $settings = [
             'gas_uncompressed_percent' => (string) $data['uncompressed_percent'],
             'gas_compressed_percent' => (string) $data['compressed_percent'],
-            'gas_buy_depth' => (string) $data['price_depth'],
         ];
         foreach ($settings as $key => $value) {
             DB::table('buyback_system_status')->updateOrInsert(
@@ -116,7 +111,7 @@ class PayoutRuleController extends Controller
             'updated_at' => now(),
         ]);
 
-        return back()->with('status', 'Gas buyback percentages and compressed-gas Jita unit depth saved.');
+        return back()->with('status', 'Gas buyback percentages saved. Appraisal quantity now selects the marginal Jita buy price.');
     }
 
     public function storeIcePricing(Request $request): RedirectResponse
@@ -126,7 +121,6 @@ class PayoutRuleController extends Controller
         $data = $request->validate([
             'type_id' => ['required', 'integer', 'min:1'],
             'buy_percent' => ['required', 'numeric', 'min:0.01', 'max:100'],
-            'price_depth' => ['required', 'integer', 'min:1', 'max:2000000000'],
         ]);
 
         $product = DB::table('eve_item_types as t')
@@ -154,7 +148,6 @@ class PayoutRuleController extends Controller
 
         $settings = [
             'ice_buy_percent_' . $product->type_id => (string) $data['buy_percent'],
-            'ice_buy_depth_' . $product->type_id => (string) $data['price_depth'],
         ];
 
         foreach ($settings as $key => $value) {
@@ -172,7 +165,6 @@ class PayoutRuleController extends Controller
             'details' => json_encode([
                 'product' => $product->type_name,
                 'buy_percent' => (float) $data['buy_percent'],
-                'price_depth' => (int) $data['price_depth'],
             ]),
             'ip_address' => $request->ip(),
             'created_at' => now(),
@@ -181,7 +173,7 @@ class PayoutRuleController extends Controller
 
         return back()->with(
             'status',
-            $product->type_name . ' buy percentage and Jita depth saved.'
+            $product->type_name . ' buy percentage saved. Appraisal quantity now selects the marginal Jita buy price.'
         );
     }
 
