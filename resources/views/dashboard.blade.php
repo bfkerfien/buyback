@@ -153,39 +153,34 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 </form>
 </div></details>
 <details class="pricing-settings"><summary>Standard mineral buyback settings</summary><div class="pricing-settings-content">
-<p class="muted">Each mineral has its own buy percentage and cumulative Jita buy-order quantity. The calculator uses the price at that unit in the live Jita buy book. Save each mineral independently.</p>
-@php($standardMineralDepths = ['Tritanium' => 150000000, 'Pyerite' => 30000000, 'Mexallon' => 3000000, 'Isogen' => 2000000, 'Nocxium' => 1000000, 'Zydrine' => 500000, 'Megacyte' => 500000, 'Morphite' => 45000])
-<div style="overflow-x:auto"><table><thead><tr><th>Mineral</th><th>Buy percentage</th><th>Jita buy quantity (units)</th><th>Save</th></tr></thead><tbody>
+<p class="muted">Each mineral keeps its own buy percentage. The marginal Jita buy price is selected at the actual quantity of that mineral in the appraisal.</p>
+<div style="overflow-x:auto"><table><thead><tr><th>Mineral</th><th>Buy percentage</th><th>Save</th></tr></thead><tbody>
 @foreach($mineralTypes as $mineral)
 @php($buyPercentKey = 'mineral_buy_percent_'.$mineral->type_id)
-@php($buyDepthKey = 'mineral_buy_depth_'.$mineral->type_id)
 <tr>
 <td><form id="standard-mineral-{{ $mineral->type_id }}" method="post" action="{{ route('admin.mineral-pricing.store') }}">@csrf<input type="hidden" name="type_id" value="{{ $mineral->type_id }}">{{ $mineral->type_name }}</form></td>
 <td><input form="standard-mineral-{{ $mineral->type_id }}" aria-label="{{ $mineral->type_name }} buy percentage" name="buy_percent" type="number" min="0.01" max="100" step="0.01" value="{{ $mineralPricingSettings->get($buyPercentKey, 87) }}" required style="max-width:130px;margin:0"></td>
-<td><input form="standard-mineral-{{ $mineral->type_id }}" aria-label="{{ $mineral->type_name }} Jita cumulative unit depth" name="price_depth" type="number" min="1" step="1" value="{{ $mineralPricingSettings->get($buyDepthKey, $standardMineralDepths[$mineral->type_name] ?? 50000) }}" required style="max-width:190px;margin:0"></td>
 <td><button form="standard-mineral-{{ $mineral->type_id }}" type="submit">Submit</button></td>
 </tr>
 @endforeach
 </tbody></table></div>
 </div></details>
 <details class="pricing-settings"><summary>Moon-ore refined material settings</summary><div class="pricing-settings-content">
-<p class="muted">Every material found in the SDE refining recipes for moon ores appears here. Configure its buy percentage and cumulative Jita quantity independently. Defaults are 87% and 50,000 units until changed.</p>
-<div style="overflow-x:auto"><table><thead><tr><th>Refined material</th><th>Material group</th><th>Buy percentage</th><th>Jita unit depth</th><th>Save</th></tr></thead><tbody>
+<p class="muted">Every material found in the SDE refining recipes for moon ores appears here. Each keeps its own buy percentage; the quote uses the marginal Jita buy price at the quantity produced by that appraisal.</p>
+<div style="overflow-x:auto"><table><thead><tr><th>Refined material</th><th>Material group</th><th>Buy percentage</th><th>Save</th></tr></thead><tbody>
 @forelse($moonMineralTypes as $material)
 @php($buyPercentKey = 'mineral_buy_percent_'.$material->type_id)
-@php($buyDepthKey = 'mineral_buy_depth_'.$material->type_id)
 <tr>
 <td><form id="moon-material-{{ $material->type_id }}" method="post" action="{{ route('admin.mineral-pricing.store') }}">@csrf<input type="hidden" name="type_id" value="{{ $material->type_id }}">{{ $material->type_name }}</form></td>
 <td>{{ $material->group_name }}</td>
 <td><input form="moon-material-{{ $material->type_id }}" aria-label="{{ $material->type_name }} buy percentage" name="buy_percent" type="number" min="0.01" max="100" step="0.01" value="{{ $mineralPricingSettings->get($buyPercentKey, 87) }}" required style="max-width:130px;margin:0"></td>
-<td><input form="moon-material-{{ $material->type_id }}" aria-label="{{ $material->type_name }} Jita cumulative unit depth" name="price_depth" type="number" min="1" step="1" value="{{ $mineralPricingSettings->get($buyDepthKey, 50000) }}" required style="max-width:190px;margin:0"></td>
 <td><button form="moon-material-{{ $material->type_id }}" type="submit">Submit</button></td>
 </tr>
-@empty<tr><td colspan="5">No moon-ore refining materials found. Confirm the CCP SDE moon-ore groups and reprocessing recipes are imported.</td></tr>@endforelse
+@empty<tr><td colspan="4">No moon-ore refining materials found. Confirm the CCP SDE moon-ore groups and reprocessing recipes are imported.</td></tr>@endforelse
 </tbody></table></div>
 </div></details>
 <details class="pricing-settings"><summary>Ice & Ice Products buyback settings</summary>
-<p class="muted">Every compressed ice type and each ice product has its own buy percentage and adjustable Jita buy quantity. The quantity is cumulative buy-order volume used to select the marginal Jita buy price. Default: 1,000 units. Changes apply to subsequent appraisals.</p>
+<p class="muted">Every compressed ice type and supported ice product keeps its own buy percentage. Each appraisal uses its submitted stack quantity to select the marginal Jita buy price.</p>
 @php($icePricingRows = $iceTypes->concat($iceProductTypes)->unique('type_id')->sortBy('type_name'))
 <div style="display:grid;gap:8px">
 @forelse($icePricingRows as $iceProduct)
@@ -199,19 +194,15 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 })
 @php($defaultBuyPercent = $isCompressedIce ? 87 : ($productName === 'heavy water' ? 10 : 100))
 @php($rateKey = 'ice_buy_percent_'.$iceProduct->type_id)
-@php($depthKey = 'ice_buy_depth_'.$iceProduct->type_id)
 @php($buyPercent = (float) $icePricingSettings->get($rateKey, $legacyRateKey ? $icePricingSettings->get($legacyRateKey, $defaultBuyPercent) : $defaultBuyPercent))
 @php($priceSnapshot = $iceProductPrices->get($iceProduct->type_id))
 @php($effectiveBuyPrice = $priceSnapshot ? (float) $priceSnapshot->buy_price * $buyPercent / 100 : null)
-<form method="post" action="{{ route('admin.ice-pricing.store') }}" style="display:grid;grid-template-columns:minmax(180px,1.5fr) minmax(110px,.8fr) minmax(130px,1fr) minmax(130px,1fr) minmax(130px,1fr) auto;gap:12px;align-items:end;padding:10px;border-bottom:1px solid #294a56">
+<form method="post" action="{{ route('admin.ice-pricing.store') }}" style="display:grid;grid-template-columns:minmax(180px,1.5fr) minmax(110px,.8fr) minmax(130px,1fr) minmax(130px,1fr) auto;gap:12px;align-items:end;padding:10px;border-bottom:1px solid #294a56">
 @csrf
 <input type="hidden" name="type_id" value="{{ $iceProduct->type_id }}">
 <strong style="align-self:center">{{ $iceProduct->type_name }}</strong>
 <label class="muted">Buy percentage (%)
 <input name="buy_percent" type="number" min="0.01" max="100" step="0.01" value="{{ $buyPercent }}" required style="margin:4px 0 0">
-</label>
-<label class="muted">Jita unit depth
-<input name="price_depth" aria-label="{{ $iceProduct->type_name }} Jita buy quantity in units" type="number" min="1" max="2000000000" step="1" value="{{ $icePricingSettings->get($depthKey, 1000) }}" required style="margin:4px 0 0">
 </label>
 <div class="muted">Latest Jita buy<br><strong>{{ $priceSnapshot ? number_format((float) $priceSnapshot->buy_price, 2) . ' ISK' : 'No snapshot' }}</strong></div>
 <div class="muted">Effective buy price<br><strong>{{ $effectiveBuyPrice !== null ? number_format($effectiveBuyPrice, 2) . ' ISK' : '—' }}</strong></div>
@@ -223,12 +214,11 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 </div>
 </div></details>
 <details class="pricing-settings"><summary>Gas buyback settings</summary><div class="pricing-settings-content">
-<p class="muted">All gas is priced from the equivalent compressed gas type's live Jita buy orders. Uncompressed gas uses the uncompressed percentage; compressed gas uses the compressed percentage. Both use the same cumulative Jita buy-order unit depth below.</p>
+<p class="muted">All gas is priced from the equivalent compressed gas type's Jita buy orders. Uncompressed and compressed gas keep separate buy percentages; the appraisal stack quantity selects the marginal order price.</p>
 <form method="post" action="{{ route('admin.gas-pricing.store') }}">@csrf
 <div class="row">
 <label>Uncompressed gas buyback (%)<input name="uncompressed_percent" type="number" min="0.01" max="100" step="0.01" value="{{ $gasPricingSettings->get('gas_uncompressed_percent', 85) }}" required></label>
 <label>Compressed gas buyback (%)<input name="compressed_percent" type="number" min="0.01" max="100" step="0.01" value="{{ $gasPricingSettings->get('gas_compressed_percent', 60) }}" required></label>
-<label>Compressed gas Jita buy-order depth (units)<input name="price_depth" type="number" min="1" max="2000000000" step="1" value="{{ $gasPricingSettings->get('gas_buy_depth', 50000) }}" required></label>
 </div>
 <button type="submit">Save gas pricing settings</button>
 </form>
