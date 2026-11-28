@@ -68,10 +68,10 @@ class AppraisalComparisonController extends Controller
         $data = $request->validate([
             'type_id' => ['required', 'integer', 'min:1'],
             'name' => ['required', 'string', 'max:255'],
-            'quote_item_price_multiplier' => ['required', 'numeric', 'gt:0', 'max:999999.999999'],
+            'quote_item_id' => ['required', 'integer', 'min:1'],
             'buyback_quantity' => ['required', 'integer', 'min:1'],
-            'price_multiplier_base_value' => ['required', 'numeric', 'gt:0'],
-            'price_multiplier_fixed_cost' => ['required', 'numeric', 'min:0'],
+            'quote_payout_percent' => ['required', 'numeric', 'min:0.01', 'max:999.99'],
+            'payout_base_value' => ['required', 'numeric', 'gt:0'],
             'holo_unit_payout' => ['required', 'numeric', 'gt:0'],
             'buyback_unit_payout' => ['required', 'numeric', 'gt:0'],
         ]);
@@ -83,45 +83,33 @@ class AppraisalComparisonController extends Controller
             ->first(['type_id', 'type_name']);
         abort_unless($item, 422, 'The compared item no longer matches a published SDE item. Run the comparison again.');
 
-        $next = null;
+        $quoteItem = DB::table('appraisal_quote_items')
+            ->where('id', $data['quote_item_id'])
+            ->where('type_id', $item->type_id)
+            ->where('quantity', $data['buyback_quantity'])
+            ->first(['id', 'line_value', 'quantity', 'source_data']);
+        abort_unless($quoteItem, 422, 'The comparison quote item no longer matches. Run the comparison again.');
+
+        $sourceData = json_decode($quoteItem->source_data ?? '{}', true) ?: [];
+        $actualPayout = (float) ($sourceData['payout_value'] ?? 0);
+        $actualRate = (float) ($sourceData['payout_percent'] ?? 0);
+        $payoutBase = max(0, (float) $quoteItem->line_value - (float) ($sourceData['shipping_cost'] ?? 0));
+        abort_if(abs($actualRate - (float) $data['quote_payout_percent']) > 0.011
+            || abs($payoutBase - (float) $data['payout_base_value']) > 0.02
+            || abs($actualPayout / max(1, (int) $quoteItem->quantity) - (float) $data['buyback_unit_payout']) > 0.02,
+            409,
+            'The compared appraisal data changed. Run the comparison again before saving this rate.');
+
         $targetUnitPayout = (float) $data['holo_unit_payout'] * 1.0005;
-        $targetTotalPayout = $targetUnitPayout * (int) $data['buyback_quantity'];
+        $next = round(($targetUnitPayout * (int) $quoteItem->quantity / $payoutBase) * 100, 2);
+        abort_if(!is_finite($next) || $next < 0.01 || $next > 999.99, 422, 'Calculated item payout percentage is outside the supported range.');
 
-        DB::transaction(function () use ($request, $data, $item, $targetUnitPayout, $targetTotalPayout, &$next): void {
-            $storedMultiplier = DB::table('appraisal_item_price_overrides')
-                ->where('type_id', $item->type_id)
-                ->value('price_multiplier');
-            $currentMultiplier = $storedMultiplier === null ? 1.0 : (float) $storedMultiplier;
-            $quoteMultiplier = (float) $data['quote_item_price_multiplier'];
-
-            // Refuse to apply a stale comparison if this item's saved rate changed
-            // after the EveBuyback quote was generated. The quote payout is based
-            // on quoteMultiplier, not necessarily today's stored multiplier.
-            abort_if(
-                abs($currentMultiplier - $quoteMultiplier) > 0.000001,
-                409,
-                'This item rate changed after the compared quote was created. Generate a fresh EveBuyback appraisal before saving this item.'
-            );
-
-            // Solve for the multiplier on the underlying Jita buy-order price.
-            // The fixed cost is normally zero; reprocessed ore includes shipping
-            // deductions which must not themselves be multiplied.
-            $next = round(
-                ($targetTotalPayout + (float) $data['price_multiplier_fixed_cost'])
-                    / (float) $data['price_multiplier_base_value'],
-                6
-            );
-            abort_if(
-                !is_finite($next) || $next < 0.000001 || $next > 999999.999999,
-                422,
-                'Calculated item adjustment is outside the supported range.'
-            );
-
-            DB::table('appraisal_item_price_overrides')->updateOrInsert(
+        DB::transaction(function () use ($request, $item, $next, $data, $targetUnitPayout): void {
+            DB::table('appraisal_item_payout_rules')->updateOrInsert(
                 ['type_id' => (int) $item->type_id],
                 [
                     'type_name' => $item->type_name,
-                    'price_multiplier' => number_format($next, 6, '.', ''),
+                    'payout_percent' => number_format($next, 2, '.', ''),
                     'updated_by' => $request->user()->id,
                     'created_at' => now(),
                     'updated_at' => now(),
@@ -130,19 +118,18 @@ class AppraisalComparisonController extends Controller
 
             DB::table('audit_logs')->insert([
                 'user_id' => $request->user()->id,
-                'action' => 'appraisal_item_price_override.saved_from_holo',
+                'action' => 'appraisal_item_payout_rule.saved_from_holo',
                 'subject_type' => 'eve_item_type',
                 'subject_id' => $item->type_id,
                 'details' => json_encode([
                     'item' => $item->type_name,
+                    'quote_item_id' => (int) $data['quote_item_id'],
                     'holo_unit_payout' => (float) $data['holo_unit_payout'],
                     'target_unit_payout' => $targetUnitPayout,
                     'buyback_unit_payout_before_save' => (float) $data['buyback_unit_payout'],
-                    'previous_multiplier' => $currentMultiplier,
-                    'quote_price_multiplier' => $quoteMultiplier,
-                    'price_multiplier_base_value' => (float) $data['price_multiplier_base_value'],
-                    'price_multiplier_fixed_cost' => (float) $data['price_multiplier_fixed_cost'],
-                    'saved_price_multiplier' => $next,
+                    'previous_payout_percent' => (float) $data['quote_payout_percent'],
+                    'payout_base_value' => (float) $data['payout_base_value'],
+                    'saved_payout_percent' => $next,
                     'margin_percent' => 0.05,
                 ]),
                 'ip_address' => $request->ip(),
@@ -155,9 +142,9 @@ class AppraisalComparisonController extends Controller
             'saved' => true,
             'type_id' => (int) $item->type_id,
             'name' => $item->type_name,
-            'price_multiplier' => $next,
+            'payout_percent' => $next,
             'target_unit_payout' => round($targetUnitPayout, 2),
-            'message' => $item->type_name . ' Jita price multiplier saved at a payout 0.05% above Holo. You can save the next item.',
+            'message' => $item->type_name . ' payout percentage saved at ' . number_format($next, 2) . '%. It applies to this item on its next appraisal.',
         ]);
     }
 
@@ -212,17 +199,13 @@ class AppraisalComparisonController extends Controller
                 'buyback_total_payout' => isset($buyback['total_payout']) ? (float) $buyback['total_payout'] : null,
                 'type_id' => isset($buyback['type_id']) ? (int) $buyback['type_id'] : null,
                 'buyback_name' => $buyback['name'] ?? null,
-                'quote_item_price_multiplier' => isset($buyback['item_price_multiplier']) ? (float) $buyback['item_price_multiplier'] : 1.0,
-                'price_multiplier_base_value' => isset($buyback['price_multiplier_base_value']) ? (float) $buyback['price_multiplier_base_value'] : null,
-                'price_multiplier_fixed_cost' => isset($buyback['price_multiplier_fixed_cost']) ? (float) $buyback['price_multiplier_fixed_cost'] : 0.0,
-                'recommended_price_multiplier' => ($comparable && !empty($buyback['type_id'])
-                    && isset($buyback['price_multiplier_base_value']) && (float) $buyback['price_multiplier_base_value'] > 0)
-                    ? round(
-                        (($holoPayout * (int) ($buyback['quantity'] ?? 0) * 1.0005)
-                            + (float) ($buyback['price_multiplier_fixed_cost'] ?? 0))
-                            / (float) $buyback['price_multiplier_base_value'],
-                        6
-                    ) : null,
+                'quote_item_id' => isset($buyback['quote_item_id']) ? (int) $buyback['quote_item_id'] : null,
+                'quote_payout_percent' => isset($buyback['payout_percent']) ? (float) $buyback['payout_percent'] : null,
+                'payout_base_value' => isset($buyback['payout_base_value']) ? (float) $buyback['payout_base_value'] : null,
+                'recommended_payout_percent' => ($comparable && !empty($buyback['type_id'])
+                    && isset($buyback['payout_base_value']) && (float) $buyback['payout_base_value'] > 0)
+                    ? round(($holoPayout * (int) ($buyback['quantity'] ?? 0) * 1.0005)
+                        / (float) $buyback['payout_base_value'] * 100, 2) : null,
                 'buyback_unit_payout' => $buybackPayout,
                 'payout_difference_per_unit' => $difference,
                 'payout_difference_percent' => $differencePercent,
@@ -266,7 +249,7 @@ class AppraisalComparisonController extends Controller
                 $quote = DB::table('appraisal_quotes')->where('public_token', $match[1])->first();
                 if (!$quote) throw ValidationException::withMessages([$field => 'That EveBuyback appraisal link was not found.']);
                 return DB::table('appraisal_quote_items')->where('appraisal_quote_id', $quote->id)
-                    ->orderBy('type_name')->get(['id', 'type_id', 'type_name', 'quantity', 'unit_price', 'source_data'])
+                    ->orderBy('type_name')->get(['id', 'type_id', 'type_name', 'quantity', 'unit_price', 'line_value', 'source_data'])
                     ->map(function ($row) {
                         $source = json_decode($row->source_data ?? '{}', true) ?: [];
                         $payout = isset($source['payout_value']) ? (float) $source['payout_value'] : null;
@@ -280,6 +263,7 @@ class AppraisalComparisonController extends Controller
                             'price_multiplier_fixed_cost' => isset($source['price_multiplier_fixed_cost']) ? (float) $source['price_multiplier_fixed_cost'] : 0.0,
                             'quantity' => (int) $row->quantity,
                             'unit_price' => (float) $row->unit_price,
+                            'payout_base_value' => max(0, (float) $row->line_value - (float) ($source['shipping_cost'] ?? 0)),
                             'total_payout' => $payout,
                             'unit_payout' => $payout !== null && (int) $row->quantity > 0 ? $payout / (int) $row->quantity : null,
                         ];
