@@ -66,6 +66,7 @@
         <nav class="site-nav site-admin-nav" aria-label="Administration navigation">
             <a href="{{ route('eve-mail.index') }}" @if(request()->routeIs('eve-mail.*')) aria-current="page" @endif>EVE Mail</a>
             <a href="{{ route('pi-planner.index') }}" @if(request()->routeIs('pi-planner.*')) aria-current="page" @endif>Planetary Industry</a>
+            <a href="{{ route('dashboard', ['tab' => 'tab-admin-my-contracts']) }}" @if(request()->routeIs('dashboard') && request('tab') === 'tab-admin-my-contracts') aria-current="page" @endif>Outstanding EVE Contracts</a>
             <a href="{{ route('dashboard', ['tab' => 'tab-ore-refining']) }}">Ore Refining</a>
             <a href="{{ route('dashboard', ['tab' => 'tab-appraisal-manifests']) }}" @if(request()->routeIs('dashboard') && request('tab') === 'tab-appraisal-manifests') aria-current="page" @endif>Appraisal Comparison</a>
             <a href="{{ route('dashboard', ['tab' => 'tab-admin']) }}">Admin</a>

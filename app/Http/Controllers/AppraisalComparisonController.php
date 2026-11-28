@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\Eve\ExcludedMissionOre;
 use App\Services\Appraisal\InventoryParser;
+use App\Services\Appraisal\AppraisalCalculator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -62,18 +63,18 @@ class AppraisalComparisonController extends Controller
         ]);
     }
 
-    public function saveItemRate(Request $request): JsonResponse
+    public function saveItemRate(Request $request, AppraisalCalculator $calculator): JsonResponse
     {
         abort_unless($request->user()->isAdmin(), 403);
 
         $data = $request->validate([
             'type_id' => ['required', 'integer', 'min:1'],
             'name' => ['required', 'string', 'max:255'],
-            'quote_item_id' => ['required', 'integer', 'min:1'],
+            'quote_item_id' => ['nullable', 'integer', 'min:1'],
             'buyback_quantity' => ['required', 'integer', 'min:1'],
             'quote_payout_percent' => ['required', 'numeric', 'min:0.01', 'max:999.99'],
             'payout_base_value' => ['required', 'numeric', 'gt:0'],
-            'holo_unit_payout' => ['required', 'numeric', 'gt:0'],
+            'target_unit_payout' => ['required', 'numeric', 'gt:0'],
             'buyback_unit_payout' => ['required', 'numeric', 'gt:0'],
         ]);
 
@@ -84,25 +85,45 @@ class AppraisalComparisonController extends Controller
             ->first(['type_id', 'type_name']);
         abort_unless($item, 422, 'The compared item no longer matches a published SDE item. Run the comparison again.');
 
-        $quoteItem = DB::table('appraisal_quote_items')
-            ->where('id', $data['quote_item_id'])
-            ->where('type_id', $item->type_id)
-            ->where('quantity', $data['buyback_quantity'])
-            ->first(['id', 'line_value', 'quantity', 'source_data']);
-        abort_unless($quoteItem, 422, 'The comparison quote item no longer matches. Run the comparison again.');
+        $quoteItemId = null;
+        if (!empty($data['quote_item_id'])) {
+            $quoteItem = DB::table('appraisal_quote_items')
+                ->where('id', $data['quote_item_id'])
+                ->where('type_id', $item->type_id)
+                ->where('quantity', $data['buyback_quantity'])
+                ->first(['id', 'line_value', 'quantity', 'source_data']);
+            abort_unless($quoteItem, 422, 'The comparison quote item no longer matches. Run the comparison again.');
 
-        $sourceData = json_decode($quoteItem->source_data ?? '{}', true) ?: [];
-        $actualPayout = (float) ($sourceData['payout_value'] ?? 0);
-        $actualRate = (float) ($sourceData['payout_percent'] ?? 0);
-        $payoutBase = max(0, (float) $quoteItem->line_value - (float) ($sourceData['shipping_cost'] ?? 0));
-        abort_if(abs($actualRate - (float) $data['quote_payout_percent']) > 0.011
-            || abs($payoutBase - (float) $data['payout_base_value']) > 0.02
-            || abs($actualPayout / max(1, (int) $quoteItem->quantity) - (float) $data['buyback_unit_payout']) > 0.02,
-            409,
-            'The compared appraisal data changed. Run the comparison again before saving this rate.');
+            $sourceData = json_decode($quoteItem->source_data ?? '{}', true) ?: [];
+            $actualPayout = (float) ($sourceData['payout_value'] ?? 0);
+            $actualRate = (float) ($sourceData['payout_percent'] ?? 0);
+            $payoutBase = max(0, (float) $quoteItem->line_value - (float) ($sourceData['shipping_cost'] ?? 0));
+            abort_if(abs($actualRate - (float) $data['quote_payout_percent']) > 0.011
+                || abs($payoutBase - (float) $data['payout_base_value']) > 0.02
+                || abs($actualPayout / max(1, (int) $quoteItem->quantity) - (float) $data['buyback_unit_payout']) > 0.02,
+                409,
+                'The compared appraisal data changed. Run the comparison again before saving this rate.');
+            $quoteItemId = (int) $quoteItem->id;
+        } else {
+            $current = $calculator->calculate([[
+                'name' => $item->type_name,
+                'quantity' => (int) $data['buyback_quantity'],
+            ]])['lines'][0] ?? null;
+            abort_unless($current, 409, 'Could not refresh this item calculation. Run the comparison again.');
+            $currentRate = (float) $current['payout_percent'];
+            $currentBase = max(0, (float) $current['line_value'] - (float) $current['shipping_cost']);
+            $currentUnit = (int) $current['quantity'] > 0
+                ? (float) $current['payout_value'] / (int) $current['quantity'] : 0.0;
+            abort_if(abs($currentRate - (float) $data['quote_payout_percent']) > 0.011
+                || abs($currentBase - (float) $data['payout_base_value']) > 0.02
+                || abs($currentUnit - (float) $data['buyback_unit_payout']) > 0.02,
+                409,
+                'Your current appraisal data changed. Run the comparison again before saving this rate.');
+            $payoutBase = $currentBase;
+        }
 
-        $targetUnitPayout = (float) $data['holo_unit_payout'] * 1.0005;
-        $next = round(($targetUnitPayout * (int) $quoteItem->quantity / $payoutBase) * 100, 2);
+        $targetUnitPayout = (float) $data['target_unit_payout'];
+        $next = round(($targetUnitPayout * (int) $data['buyback_quantity'] / $payoutBase) * 100, 2);
         abort_if(!is_finite($next) || $next < 0.01 || $next > 999.99, 422, 'Calculated item payout percentage is outside the supported range.');
 
         DB::transaction(function () use ($request, $item, $next, $data, $targetUnitPayout): void {
@@ -119,13 +140,12 @@ class AppraisalComparisonController extends Controller
 
             DB::table('audit_logs')->insert([
                 'user_id' => $request->user()->id,
-                'action' => 'appraisal_item_payout_rule.saved_from_holo',
+                'action' => 'appraisal_item_payout_rule.saved_from_comparison',
                 'subject_type' => 'eve_item_type',
                 'subject_id' => $item->type_id,
                 'details' => json_encode([
                     'item' => $item->type_name,
-                    'quote_item_id' => (int) $data['quote_item_id'],
-                    'holo_unit_payout' => (float) $data['holo_unit_payout'],
+                    'quote_item_id' => $quoteItemId,
                     'target_unit_payout' => $targetUnitPayout,
                     'buyback_unit_payout_before_save' => (float) $data['buyback_unit_payout'],
                     'previous_payout_percent' => (float) $data['quote_payout_percent'],
@@ -145,11 +165,11 @@ class AppraisalComparisonController extends Controller
             'name' => $item->type_name,
             'payout_percent' => $next,
             'target_unit_payout' => round($targetUnitPayout, 2),
-            'message' => $item->type_name . ' payout percentage saved at ' . number_format($next, 2) . '%. It applies to this item on its next appraisal.',
+            'message' => $item->type_name . ' payout percentage saved at ' . number_format($next, 2) . '%, targeting ' . number_format($targetUnitPayout, 2) . ' ISK per unit. It applies on the next appraisal.',
         ]);
     }
 
-    public function compare(Request $request, InventoryParser $parser): JsonResponse
+    public function compare(Request $request, InventoryParser $parser, AppraisalCalculator $calculator): JsonResponse
     {
         abort_unless($request->user()->isAdmin(), 403);
 
@@ -166,13 +186,45 @@ class AppraisalComparisonController extends Controller
         }
 
         $sources = [];
-        foreach (['Holo' => 'holo_input', 'EveBuyback' => 'buyback_input'] as $source => $field) {
+        foreach (['Holo' => 'holo_input'] as $source => $field) {
             $input = trim((string) ($data[$field] ?? ''));
             $sources[$source] = $input === '' ? [] : array_values(array_filter(
                 $this->resolveInput($input, $source, $field, $request, $parser),
                 fn ($item) => !ExcludedMissionOre::isExcluded($item['name'])
                     && !str_contains(mb_strtolower($item['name']), 'kangite')
             ));
+        }
+        $sources['EveBuyback'] = [];
+        $ownInventory = trim((string) ($data['marketbaiters_input'] ?? ''));
+        $buybackCalculation = null;
+        if ($ownInventory !== '') {
+            $parsedOwnInventory = $parser->parse($ownInventory);
+            if (!$parsedOwnInventory) {
+                throw ValidationException::withMessages(['marketbaiters_input' => 'No inventory lines were recognized for EveBuyback or MarketBaiters.']);
+            }
+            $buybackCalculation = $calculator->calculate($parsedOwnInventory);
+            $sources['EveBuyback'] = collect($buybackCalculation['lines'])
+                ->reject(fn ($line) => str_contains(mb_strtolower($line['type_name']), 'kangite'))
+                ->map(fn ($line) => [
+                    'name' => $line['type_name'],
+                    'type_id' => (int) $line['type_id'],
+                    'quantity' => (int) $line['quantity'],
+                    'payout_percent' => (float) $line['payout_percent'],
+                    'payout_base_value' => max(0, (float) $line['line_value'] - (float) $line['shipping_cost']),
+                    'total_payout' => (float) $line['payout_value'],
+                    'auto_calculated' => true,
+                    'unit_payout' => (int) $line['quantity'] > 0
+                        ? (float) $line['payout_value'] / (int) $line['quantity'] : null,
+                ])->all();
+        } else {
+            $buybackInput = trim((string) ($data['buyback_input'] ?? ''));
+            if ($buybackInput !== '') {
+                $sources['EveBuyback'] = array_values(array_filter(
+                    $this->resolveInput($buybackInput, 'EveBuyback', 'buyback_input', $request, $parser),
+                    fn ($item) => !ExcludedMissionOre::isExcluded($item['name'])
+                        && !str_contains(mb_strtolower($item['name']), 'kangite')
+                ));
+            }
         }
         $sources['MarketBaiters'] = [];
         $marketbaitersResult = null;
@@ -185,6 +237,7 @@ class AppraisalComparisonController extends Controller
             $sources['MarketBaiters'] = array_values(array_filter(
                 $marketbaitersResult['items'],
                 fn ($item) => !ExcludedMissionOre::isExcluded($item['name'])
+                    && !str_contains(mb_strtolower($item['name']), 'kangite')
             ));
         }
 
@@ -202,11 +255,11 @@ class AppraisalComparisonController extends Controller
                 'holo' => (int) ($holo['quantity'] ?? 0),
                 'buyback' => (int) ($buyback['quantity'] ?? 0),
             ];
-            $holoPayout = isset($holo['unit_payout']) && (float) $holo['unit_payout'] > 0
+            $holoPayout = isset($holo['unit_payout'])
                 ? (float) $holo['unit_payout'] : null;
-            $buybackPayout = isset($buyback['unit_payout']) && (float) $buyback['unit_payout'] > 0
+            $buybackPayout = isset($buyback['unit_payout'])
                 ? (float) $buyback['unit_payout'] : null;
-            $marketbaitersPayout = isset($marketbaiters['unit_payout']) && (float) $marketbaiters['unit_payout'] > 0
+            $marketbaitersPayout = isset($marketbaiters['unit_payout'])
                 ? (float) $marketbaiters['unit_payout'] : null;
             $comparable = $holoPayout !== null && $buybackPayout !== null;
             $difference = $comparable ? $buybackPayout - $holoPayout : null;
@@ -215,6 +268,19 @@ class AppraisalComparisonController extends Controller
             $priceStatus = !$comparable ? 'not_comparable'
                 : (abs($difference) < 0.005 ? 'equal'
                 : ($difference > 0 ? 'buyback_higher' : 'holo_higher'));
+            $referencePayouts = collect([
+                'Holo' => $holoPayout,
+                'MarketBaiters' => $marketbaitersPayout,
+            ])->filter(fn ($payout) => $payout !== null && $payout > 0);
+            $highestReferenceName = $referencePayouts->isEmpty() ? null : $referencePayouts->sortDesc()->keys()->first();
+            $highestReferencePayout = $highestReferenceName === null ? null : (float) $referencePayouts->get($highestReferenceName);
+            $buybackRank = 'uncompared';
+            if ($buybackPayout !== null && $holoPayout !== null && $marketbaitersPayout !== null) {
+                $wins = (int) ($buybackPayout > $holoPayout) + (int) ($buybackPayout > $marketbaitersPayout);
+                $buybackRank = $wins === 2 ? 'highest'
+                    : ($wins === 1 ? 'between'
+                    : ($buybackPayout < $holoPayout && $buybackPayout < $marketbaitersPayout ? 'lowest' : 'tied'));
+            }
             return [
                 'name' => $holo['name'] ?? $buyback['name'] ?? $marketbaiters['name'] ?? '',
                 'holo_quantity' => $quantities['holo'],
@@ -224,21 +290,26 @@ class AppraisalComparisonController extends Controller
                 'holo_unit_payout' => $holoPayout,
                 'holo_payout_basis' => $holo['payout_basis'] ?? null,
                 'buyback_total_payout' => isset($buyback['total_payout']) ? (float) $buyback['total_payout'] : null,
+                'buyback_is_auto' => !empty($buyback['auto_calculated']),
                 'marketbaiters_total_payout' => isset($marketbaiters['total_payout']) ? (float) $marketbaiters['total_payout'] : null,
                 'marketbaiters_unit_payout' => $marketbaitersPayout,
                 'marketbaiters_difference_per_unit_vs_holo' => $marketbaitersPayout !== null && $holoPayout !== null
                     ? $marketbaitersPayout - $holoPayout : null,
                 'marketbaiters_difference_per_unit_vs_buyback' => $marketbaitersPayout !== null && $buybackPayout !== null
                     ? $marketbaitersPayout - $buybackPayout : null,
+                'buyback_rank' => $buybackRank,
                 'type_id' => isset($buyback['type_id']) ? (int) $buyback['type_id'] : null,
                 'buyback_name' => $buyback['name'] ?? null,
                 'quote_item_id' => isset($buyback['quote_item_id']) ? (int) $buyback['quote_item_id'] : null,
                 'quote_payout_percent' => isset($buyback['payout_percent']) ? (float) $buyback['payout_percent'] : null,
                 'payout_base_value' => isset($buyback['payout_base_value']) ? (float) $buyback['payout_base_value'] : null,
-                'recommended_payout_percent' => ($comparable && !empty($buyback['type_id'])
+                'recommended_payout_percent' => (!empty($buyback['type_id'])
+                    && $highestReferencePayout !== null
                     && isset($buyback['payout_base_value']) && (float) $buyback['payout_base_value'] > 0)
-                    ? round(($holoPayout * (int) ($buyback['quantity'] ?? 0) * 1.0005)
+                    ? round(($highestReferencePayout * (int) ($buyback['quantity'] ?? 0) * 1.0005)
                         / (float) $buyback['payout_base_value'] * 100, 2) : null,
+                'highest_reference_name' => $highestReferenceName,
+                'target_unit_payout' => $highestReferencePayout !== null ? $highestReferencePayout * 1.0005 : null,
                 'buyback_unit_payout' => $buybackPayout,
                 'payout_difference_per_unit' => $difference,
                 'payout_difference_percent' => $differencePercent,
@@ -256,6 +327,7 @@ class AppraisalComparisonController extends Controller
             'buyback_items' => count($sources['EveBuyback']),
             'marketbaiters_items' => count($sources['MarketBaiters'] ?? []),
             'marketbaiters_token' => $marketbaitersResult['token'] ?? null,
+            'buyback_auto_calculated' => $buybackCalculation !== null,
             'comparable_items' => $rows->whereIn('price_status', ['equal', 'buyback_higher', 'holo_higher'])->count(),
             'holo_higher' => $rows->where('price_status', 'holo_higher')->count(),
             'buyback_higher' => $rows->where('price_status', 'buyback_higher')->count(),

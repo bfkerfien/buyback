@@ -11,6 +11,108 @@ class CharacterContracts
     private const CONTRACT_SCOPE = 'esi-contracts.read_character_contracts.v1';
 
     /**
+     * List currently active contracts assigned to, or accepted by, this character.
+     * This is intended for the private admin view for the configured My Eve Online pilot.
+     *
+     * @return array{status:string,message:?string,contracts:array<int,array<string,mixed>>}
+     */
+    public function outstandingForCharacter(EveCharacter $character): array
+    {
+        $scopes = $character->scopes ?? [];
+        if (is_string($scopes)) {
+            $scopes = preg_split('/\\s+/', $scopes, -1, PREG_SPLIT_NO_EMPTY);
+        }
+        if (!is_array($scopes) || !in_array(self::CONTRACT_SCOPE, $scopes, true)) {
+            return [
+                'status' => 'reauthorize',
+                'message' => 'Authorize My Eve Online to read character contracts before this list can load.',
+                'contracts' => [],
+            ];
+        }
+        if ((!$character->access_token || !$character->token_expires_at || !$character->token_expires_at->isFuture())
+            && !$character->refresh_token) {
+            return [
+                'status' => 'reauthorize',
+                'message' => 'My Eve Online needs to be reauthorized with EVE SSO.',
+                'contracts' => [],
+            ];
+        }
+
+        try {
+            $token = $this->validAccessToken($character);
+            $characterId = (int) $character->eve_character_id;
+            $http = Http::withToken($token)
+                ->withHeaders([
+                    'User-Agent' => config('buyback.eve_user_agent'),
+                    'X-Compatibility-Date' => config('buyback.esi_compatibility_date'),
+                ])
+                ->acceptJson()
+                ->timeout(30)
+                ->retry(2, 500);
+
+            $contracts = [];
+            $pages = 1;
+            for ($page = 1; $page <= $pages; $page++) {
+                $response = $http->get(
+                    "https://esi.evetech.net/latest/characters/{$characterId}/contracts/",
+                    ['page' => $page]
+                )->throw();
+                $pages = min(1000, max(1, (int) $response->header('X-Pages', 1)));
+
+                foreach ($response->json() ?? [] as $contract) {
+                    $status = (string) ($contract['status'] ?? '');
+                    if (!in_array($status, ['outstanding', 'in_progress'], true)) {
+                        continue;
+                    }
+                    $assignedToCharacter = (int) ($contract['assignee_id'] ?? 0) === $characterId;
+                    $acceptedByCharacter = $status === 'in_progress'
+                        && (int) ($contract['acceptor_id'] ?? 0) === $characterId;
+                    if (($assignedToCharacter || $acceptedByCharacter)
+                        && (int) ($contract['issuer_id'] ?? 0) !== $characterId) {
+                        $contracts[(int) ($contract['contract_id'] ?? 0)] = $contract;
+                    }
+                }
+            }
+
+            $issuerIds = array_values(array_unique(array_filter(array_map(
+                fn (array $contract) => (int) ($contract['issuer_id'] ?? 0),
+                array_values($contracts)
+            ))));
+            $issuerNames = $this->resolveNames($issuerIds);
+            $rows = array_map(function (array $contract) use ($issuerNames): array {
+                $rawStatus = (string) ($contract['status'] ?? 'unknown');
+                return [
+                    'contract_id' => (int) ($contract['contract_id'] ?? 0),
+                    'issuer' => $issuerNames[(int) ($contract['issuer_id'] ?? 0)] ?? 'Unknown issuer',
+                    'type' => (string) ($contract['type'] ?? 'unknown'),
+                    'title' => trim((string) ($contract['title'] ?? '')),
+                    'description' => trim((string) ($contract['description'] ?? '')),
+                    'status' => $rawStatus === 'in_progress' ? 'In progress' : 'Outstanding',
+                    'date_issued' => $contract['date_issued'] ?? null,
+                    'date_expired' => $contract['date_expired'] ?? null,
+                    'price' => (float) ($contract['price'] ?? 0),
+                    'reward' => (float) ($contract['reward'] ?? 0),
+                    'collateral' => (float) ($contract['collateral'] ?? 0),
+                ];
+            }, array_values($contracts));
+
+            usort($rows, fn (array $a, array $b) => strcmp(
+                (string) ($a['date_expired'] ?? ''),
+                (string) ($b['date_expired'] ?? '')
+            ));
+
+            return ['status' => 'ready', 'message' => null, 'contracts' => $rows];
+        } catch (Throwable $exception) {
+            report($exception);
+            return [
+                'status' => 'error',
+                'message' => 'EVE could not load My Eve Online contracts just now. Please try again shortly.',
+                'contracts' => [],
+            ];
+        }
+    }
+
+    /**
      * Retrieve the latest contracts issued by this character to the configured buyback recipient.
      * EVE's assignee_id is the contract's "To" party.
      *

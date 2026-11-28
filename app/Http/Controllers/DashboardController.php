@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\EveCharacter;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Cache;
@@ -20,6 +21,7 @@ class DashboardController extends Controller
         $loadAdminQueue = $admin && $activeTab === 'tab-admin';
         $loadAdminTools = $admin && $activeTab === 'tab-admin-tools';
         $loadAppraisalManifests = $admin && $activeTab === 'tab-appraisal-manifests';
+        $loadMyEveContracts = $admin && $activeTab === 'tab-admin-my-contracts';
         $characterIds = $user->characters()->pluck('id');
 
         $visibleQuotes = DB::table('appraisal_quotes')
@@ -75,6 +77,30 @@ class DashboardController extends Controller
             $myEveContracts = collect($contractResult['contracts']);
             $contractBoardStatus = $contractResult['status'];
             $contractBoardMessage = $contractResult['message'];
+        }
+
+        $myEveCharacter = null;
+        $myOutstandingContracts = collect();
+        $myOutstandingContractStatus = 'not_loaded';
+        $myOutstandingContractMessage = null;
+        if ($loadMyEveContracts) {
+            $myCharacterId = (int) config('services.eve.mail_character_id');
+            $myEveCharacter = $myCharacterId > 0
+                ? EveCharacter::query()->where('eve_character_id', $myCharacterId)->first()
+                : null;
+            if (!$myEveCharacter) {
+                $myOutstandingContractStatus = 'missing_character';
+                $myOutstandingContractMessage = 'The configured My Eve Online character is not linked to the site yet.';
+            } else {
+                $result = Cache::remember(
+                    'buyback:admin:outstanding-contracts:' . $myEveCharacter->id,
+                    now()->addMinute(),
+                    fn () => app(CharacterContracts::class)->outstandingForCharacter($myEveCharacter)
+                );
+                $myOutstandingContracts = collect($result['contracts']);
+                $myOutstandingContractStatus = $result['status'];
+                $myOutstandingContractMessage = $result['message'];
+            }
         }
 
         $expiryCutoff = now()->subHours(6);
@@ -211,7 +237,7 @@ class DashboardController extends Controller
             ? DB::table('buyback_system_status')->where('status_key', 'like', 'gas_%')->pluck('status_value', 'status_key')
             : collect();
 
-        return view('dashboard', compact('user', 'accountAppraisals', 'contractCharacter', 'myEveContracts', 'contractBoardStatus', 'contractBoardMessage', 'quotes', 'expiredQuotes', 'archivedQuotes', 'adminQuotes', 'adminAppraisalItems', 'admin', 'adminMetrics', 'lastJitaPriceRefreshAt', 'lastJitaPriceRefreshCount', 'catalogPublishedTypeCount', 'oreTypes', 'mineralTypes', 'mineralPricingSettings', 'oreShippingCostPerM3', 'moonMineralTypes', 'iceTypes', 'iceProductTypes', 'icePricingSettings', 'iceProductPrices', 'compressedGasTypes', 'gasPricingSettings'));
+        return view('dashboard', compact('user', 'accountAppraisals', 'contractCharacter', 'myEveContracts', 'contractBoardStatus', 'contractBoardMessage', 'myEveCharacter', 'myOutstandingContracts', 'myOutstandingContractStatus', 'myOutstandingContractMessage', 'quotes', 'expiredQuotes', 'archivedQuotes', 'adminQuotes', 'adminAppraisalItems', 'admin', 'adminMetrics', 'lastJitaPriceRefreshAt', 'lastJitaPriceRefreshCount', 'catalogPublishedTypeCount', 'oreTypes', 'mineralTypes', 'mineralPricingSettings', 'oreShippingCostPerM3', 'moonMineralTypes', 'iceTypes', 'iceProductTypes', 'icePricingSettings', 'iceProductPrices', 'compressedGasTypes', 'gasPricingSettings'));
     }
 
 
