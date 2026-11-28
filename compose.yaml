@@ -93,6 +93,21 @@ services:
     networks:
       - internal
 
+  phpmyadmin:
+    image: phpmyadmin:5.2.3-apache
+    restart: unless-stopped
+    environment:
+      PMA_HOST: db
+      PMA_PORT: 3306
+      UPLOAD_LIMIT: 32M
+    ports:
+      - "127.0.0.1:18081:80"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - internal
+
   cache:
     image: redis:7-alpine
     restart: unless-stopped
