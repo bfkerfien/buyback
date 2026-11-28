@@ -6,6 +6,7 @@ use App\Http\Controllers\AppraisalVisibilityController;
 use App\Http\Controllers\AdminAppraisalController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EveSsoController;
+use App\Http\Controllers\EveMailController;
 use App\Http\Controllers\OperationsController;
 use App\Http\Controllers\OreValueController;
 use App\Http\Controllers\PayoutRuleController;
@@ -29,6 +30,9 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/pi-planner', [PiPlannerController::class, 'index'])->middleware('admin')->name('pi-planner.index');
     Route::post('/pi-planner/p1-buy-rule', [PiPlannerController::class, 'setP1BuyRule'])->middleware('admin')->name('pi-planner.p1-buy-rule');
     Route::get('/link-character/eve', [EveSsoController::class, 'linkCharacter'])->name('login.eve.link');
+    Route::get('/link-character/eve-mail', [EveSsoController::class, 'linkMailCharacter'])->middleware('admin')->name('login.eve.mail');
+    Route::get('/eve-mail', [EveMailController::class, 'index'])->middleware('admin')->name('eve-mail.index');
+    Route::get('/eve-mail/{mailId}', [EveMailController::class, 'show'])->whereNumber('mailId')->middleware('admin')->name('eve-mail.show');
     Route::delete('/appraisals/{quote}', [AppraisalVisibilityController::class, 'destroy'])->whereNumber('quote')->name('appraisals.destroy');
     Route::delete('/appraisals/{quote}/hide', [AppraisalVisibilityController::class, 'hide'])->whereNumber('quote')->name('appraisals.hide');
     Route::post('/admin/appraisals/purge', [AdminAppraisalController::class, 'purge'])->middleware('admin')->name('admin.appraisals.purge');

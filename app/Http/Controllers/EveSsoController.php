@@ -25,7 +25,16 @@ class EveSsoController extends Controller
         return $this->beginAuthentication(true);
     }
 
-    private function beginAuthentication(bool $linkToCurrentAccount): RedirectResponse
+    public function linkMailCharacter(): RedirectResponse
+    {
+        abort_unless(Auth::check(), 401);
+        $characterId = (int) config('services.eve.mail_character_id');
+        abort_unless($characterId > 0 && Auth::user()->characters()->where('eve_character_id', $characterId)->exists(), 404);
+
+        return $this->beginAuthentication(true, ['esi-mail.read_mail.v1'], $characterId);
+    }
+
+    private function beginAuthentication(bool $linkToCurrentAccount, array $additionalScopes = [], ?int $requiredCharacterId = null): RedirectResponse
     {
         abort_unless(
             config('services.eve.client_id') && config('services.eve.client_secret') && config('services.eve.callback_url'),
@@ -39,13 +48,16 @@ class EveSsoController extends Controller
         Cache::put('eve_sso:state:' . hash('sha256', $state), [
             'link_character' => $linkToCurrentAccount,
             'user_id' => $linkToCurrentAccount ? Auth::id() : null,
+            'required_character_id' => $requiredCharacterId,
         ], now()->addMinutes(10));
+
+        $scopes = array_values(array_unique(array_merge(config('services.eve.scopes', ['publicData']), $additionalScopes)));
 
         $query = http_build_query([
             'response_type' => 'code',
             'redirect_uri' => config('services.eve.callback_url'),
             'client_id' => config('services.eve.client_id'),
-            'scope' => implode(' ', config('services.eve.scopes', ['publicData'])),
+            'scope' => implode(' ', $scopes),
             'state' => $state,
         ]);
 
@@ -77,6 +89,9 @@ class EveSsoController extends Controller
 
         $characterId = (int) ($verify['CharacterID'] ?? 0);
         abort_unless($characterId > 0, 403, 'EVE did not return a valid character identity.');
+        if (!empty($stateData['required_character_id'])) {
+            abort_unless($characterId === (int) $stateData['required_character_id'], 403, 'Authorize the configured My Eve Online character to connect its EVE Mail.');
+        }
 
         $identity = Http::withHeaders([
             'User-Agent' => config('buyback.eve_user_agent'),
