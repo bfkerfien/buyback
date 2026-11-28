@@ -21,7 +21,8 @@ class AppraisalComparisonController extends Controller
             ->where('t.published', true)->where('g.category_name', 'Asteroid')
             ->where('t.type_name', 'like', 'Compressed %')
             ->orderBy('t.type_name')->get(['t.type_id', 't.type_name'])
-            ->reject(fn ($type) => ExcludedMissionOre::isExcluded($type->type_name, (int) $type->type_id));
+            ->reject(fn ($type) => ExcludedMissionOre::isExcluded($type->type_name, (int) $type->type_id)
+                || str_contains(mb_strtolower($type->type_name), 'kangite'));
 
         $compressedIce = DB::table('eve_item_types as t')
             ->join('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
@@ -162,6 +163,7 @@ class AppraisalComparisonController extends Controller
             $sources[$source] = array_values(array_filter(
                 $this->resolveInput($data[$field], $source, $field, $request, $parser),
                 fn ($item) => !ExcludedMissionOre::isExcluded($item['name'])
+                    && !str_contains(mb_strtolower($item['name']), 'kangite')
             ));
         }
 

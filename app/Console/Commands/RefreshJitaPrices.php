@@ -84,6 +84,7 @@ class RefreshJitaPrices extends Command
         return DB::table('eve_item_types as t')
             ->leftJoin('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
             ->where('t.published', true)
+            ->where('t.type_name', 'not like', '%Kangite%')
             ->where(function ($query): void {
                 $query->whereIn('g.group_name', ['Mineral', 'Moon Materials', 'Ice Product'])
                     ->orWhereIn('t.type_name', [
@@ -108,6 +109,7 @@ class RefreshJitaPrices extends Command
             ->where('t.published', true)
             ->where(function ($query): void {
                 $query->where('g.category_name', 'Asteroid')
+                    ->orWhere('t.type_name', 'like', '%Kangite%')
                     ->orWhere('g.category_name', 'Planetary Commodities')
                     ->orWhereIn('g.group_name', [
                         'Compressed Ore',

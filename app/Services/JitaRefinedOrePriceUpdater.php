@@ -27,6 +27,7 @@ final class JitaRefinedOrePriceUpdater
         $types = DB::table('eve_item_types as t')
             ->join('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
             ->where('t.published', true)
+            ->where('t.type_name', 'not like', '%Kangite%')
             ->where(function ($query): void {
                 $query->where('g.category_name', 'Asteroid')
                     ->orWhereIn('g.group_name', ['Ice', 'Compressed Ice'])
