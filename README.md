@@ -65,7 +65,7 @@ The admin-only Ore Refining page at `/ore-values` compares regular asteroid ore 
 
 The bulk market refresh reads The Forge market order pages and only uses orders located at Jita IV - Moon 4 - Caldari Navy Assembly Plant (station ID 60003760). It stores the best buy and sell observations for each item found there. You can refresh prices again with the same command when needed. The app will report an item as unpriced if there is no current Jita 4-4 buy/sell order for it.
 
-**Automatic refresh:** the Buyback scheduler refreshes all Jita IV - Moon 4 prices every 15 minutes. A dedicated Docker Compose \`scheduler\` service runs Laravel's scheduler continuously, so no host cron entry is required. The task uses an overlap lock to prevent two full market refreshes from running at once. Confirm the \`scheduler\` container is running with \`docker compose ps\`.
+**Automatic refresh:** Worker 1 refreshes Jita IV-4 buy orders for regular items once per hour. Worker 3 refreshes buy books for minerals, moon materials, isotopes, Heavy Water, Liquid Ozone, and Strontium Clathrates every five minutes. It values asteroid and moon ores, compressed ores, ice, and compressed ice from their SDE refine batches using the maximum 90.628% yield; compressed item value is the refined batch value divided by 100. Worker 2 (the default application queue worker) is paused for now. The `scheduler` service dispatches the scheduled work; check all services with `docker compose ps`.
 
 To refresh only selected types manually:
 
