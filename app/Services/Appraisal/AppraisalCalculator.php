@@ -9,6 +9,7 @@ use Illuminate\Validation\ValidationException;
 
 final class AppraisalCalculator
 {
+    private const MAX_REPROCESSING_YIELD = 0.90628;
     public function __construct(private readonly JitaMarketPriceRefresher $priceRefresher)
     {
     }
@@ -135,25 +136,6 @@ final class AppraisalCalculator
                 'liquid ozone',
             ], true);
 
-            // Regional/faction ice is identified by its SDE reprocessing recipe
-            // containing one of the four faction isotope products. Both the base
-            // ore and its enriched/IV-Grade variant then use the same refined-output
-            // valuation path as asteroid and moon ore. Standard ice without an
-            // isotope output (Glare Crust, Dark Glitter, Gelidus, Krystallos)
-            // retains its individually configured direct-market valuation.
-            $iceRecipeTypeId = (int) $oreRecipeTypeIds->get((int) $type->type_id, (int) $type->type_id);
-            $iceRecipe = $oreMaterials->get($iceRecipeTypeId, collect());
-            $factionIsotopeNames = [
-                'helium isotopes',
-                'hydrogen isotopes',
-                'nitrogen isotopes',
-                'oxygen isotopes',
-            ];
-            $hasFactionIsotopeOutput = $isIce && $iceRecipe->contains(function ($material) use ($mineralTypes, $factionIsotopeNames) {
-                $output = $mineralTypes->get((int) $material->material_type_id);
-                return $output && in_array(mb_strtolower($output->type_name), $factionIsotopeNames, true);
-            });
-
             // Every gas type is valued against the stored Jita buy snapshot for its
             // compressed counterpart. Only the configured payout percentage differs
             // between compressed and uncompressed inventory submissions.
@@ -184,29 +166,6 @@ final class AppraisalCalculator
                     : null;
                 $customRateSource = $isCompressedGas ? 'compressed_gas' : 'uncompressed_gas';
                 $valuationMode = 'gas_market';
-            } elseif ($isIce && !$hasFactionIsotopeOutput) {
-                // Standard ice without faction isotope outputs is valued directly
-                // from its stored Jita buy-price snapshot, preserving its individual rate.
-                $typeId = (int) $type->type_id;
-                $depth = max(1, $pricingQuantity);
-                $marketPrice = $this->snapshotJitaPrice($typeId, $regionId, 'buy', $depth);
-
-                if ($marketPrice === null) {
-                    $unpricedTypes[] = $item['name']
-                        . ' (insufficient Jita buy volume to cover the submitted quantity)';
-                    $unpricedItemReasons[$item['name']] = 'No stored Jita buy-price snapshot is available yet.';
-                    continue;
-                }
-
-                $unitPrice = $marketPrice['price'] * $itemPriceMultiplier;
-                $price = (object) [
-                    'source' => 'database-snapshot-jita-buy-' . $depth . '-unit-quantity',
-                    'observed_at' => $marketPrice['observed_at'],
-                ];
-                $lineValue = round($unitPrice * $pricingQuantity, 2);
-                $customPayoutPercent = (float) $icePricingSettings->get('ice_buy_percent_' . $typeId, 87);
-                $customRateSource = 'individual_ice';
-                $valuationMode = 'ice_market';
             } elseif ($isIceProduct) {
                 // Refined ice outputs (isotopes, Heavy Water, Liquid Ozone and
                 // Strontium Clathrates) remain directly valued from their own
@@ -251,7 +210,7 @@ final class AppraisalCalculator
                     : null;
                 $customRateSource = 'individual_ice_product';
                 $valuationMode = 'ice_product_market';
-            } elseif ((int) $type->category_id === 25) {
+            } elseif ((int) $type->category_id === 25 || $isIce || str_contains(mb_strtolower((string) ($type->group_name ?? '')), 'ore')) {
                 $recipeTypeId = (int) $oreRecipeTypeIds->get((int) $type->type_id, (int) $type->type_id);
                 $recipe = $oreMaterials->get($recipeTypeId, collect());
                 $isCompressedRefiningItem = str_starts_with(mb_strtolower($type->type_name), 'compressed ');
@@ -272,7 +231,7 @@ final class AppraisalCalculator
                         $unresolvedTypes[] = $item['name'] . ' (missing refined material type ID ' . $material->material_type_id . ')';
                         continue 2;
                     }
-                    $yieldedQuantity = (int) floor((int) $material->quantity * $batches * 0.90628);
+                    $yieldedQuantity = (int) floor((int) $material->quantity * $batches * self::MAX_REPROCESSING_YIELD);
                     $mineralId = (int) $mineral->type_id;
                     // Each refined output uses its yielded stack quantity for the
                     // marginal Jita buy price. Ice outputs keep their own payout rate.
