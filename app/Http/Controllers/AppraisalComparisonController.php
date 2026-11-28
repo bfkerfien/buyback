@@ -231,6 +231,9 @@ class AppraisalComparisonController extends Controller
             ];
         })->values();
 
+        $holoTotalPayout = round($rows->sum(fn ($row) => $row['holo_total_payout'] ?? 0), 2);
+        $buybackTotalPayout = round($rows->sum(fn ($row) => $row['buyback_total_payout'] ?? 0), 2);
+
         return response()->json([
             'holo_items' => count($sources['Holo']),
             'buyback_items' => count($sources['EveBuyback']),
@@ -239,6 +242,9 @@ class AppraisalComparisonController extends Controller
             'buyback_higher' => $rows->where('price_status', 'buyback_higher')->count(),
             'equal_payout' => $rows->where('price_status', 'equal')->count(),
             'not_comparable' => $rows->where('price_status', 'not_comparable')->count(),
+            'holo_total_payout' => $holoTotalPayout,
+            'buyback_total_payout' => $buybackTotalPayout,
+            'total_payout_difference' => round($buybackTotalPayout - $holoTotalPayout, 2),
             'rows' => $rows,
         ]);
     }
