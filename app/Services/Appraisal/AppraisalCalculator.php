@@ -77,7 +77,7 @@ final class AppraisalCalculator
         $unpricedTypes = [];
         $unpricedItemReasons = [];
         $lines = [];
-        // Buyback quotes always use the Jita buy book and the marginal price at the required stack depth.
+        // Buyback quotes always use the Jita buy book and the marginal price at the required stack quantity.
         $side = 'buy';
         $defaultRate = 87.0;
         $regionId = (string) config('buyback.region_id', '10000002');
@@ -167,7 +167,7 @@ final class AppraisalCalculator
                 }
                 $unitPrice = $marketPrice['price'] * $itemPriceMultiplier;
                 $price = (object) [
-                    'source' => 'database-snapshot-jita-buy-' . $depth . '-unit-depth',
+                    'source' => 'database-snapshot-jita-buy-' . $depth . '-unit-marginal',
                     'observed_at' => $marketPrice['observed_at'],
                 ];
                 $lineValue = round($unitPrice * $pricingQuantity, 2);
@@ -193,7 +193,7 @@ final class AppraisalCalculator
 
                 if ($marketPrice === null) {
                     $unpricedTypes[] = $item['name']
-                        . ' (no stored Jita buy-price snapshot is available yet)';
+                        . ' (insufficient Jita buy volume to cover the submitted quantity)';
                     $unpricedItemReasons[$item['name']] = 'No stored Jita buy-price snapshot is available yet.';
                     continue;
                 }
@@ -329,16 +329,11 @@ final class AppraisalCalculator
                 $lineValue = $refinedLineValue;
             } else {
                 $depth = max(1, $pricingQuantity);
-                $priceColumn = $side === 'sell' ? 'sell_price' : 'buy_price';
-                if ($side === 'sell') {
-                    $marketPrice = $this->snapshotJitaPrice((int) $type->type_id, $regionId, 'sell', $depth);
-                    $unitPrice = $marketPrice['price'] ?? null;
-                    $price = $marketPrice ? (object) ['source' => 'database-snapshot-jita-sell', 'observed_at' => $marketPrice['observed_at']] : null;
-                } else {
-                    $marketPrice = $this->snapshotJitaPrice((int) $type->type_id, $regionId, 'buy', $depth);
-                    $unitPrice = $marketPrice['price'] ?? null;
-                    $price = $marketPrice ? (object) ['source' => 'database-snapshot-jita-buy-' . $depth . '-unit-marginal', 'observed_at' => $marketPrice['observed_at']] : null;
-                }
+                $marketPrice = $this->snapshotJitaPrice((int) $type->type_id, $regionId, 'buy', $depth);
+                $unitPrice = $marketPrice['price'] ?? null;
+                $price = $marketPrice
+                    ? (object) ['source' => 'database-snapshot-jita-buy-' . $depth . '-unit-marginal', 'observed_at' => $marketPrice['observed_at']]
+                    : null;
                 if ($unitPrice === null || $unitPrice <= 0 || !$price) {
                     $unpricedTypes[] = $item['name'] . ' (type ID ' . $type->type_id . ': no valid Jita price)';
                     $unpricedItemReasons[$item['name']] = 'No stored Jita market-price snapshot is available yet.';
@@ -500,12 +495,11 @@ final class AppraisalCalculator
         ];
     }
 
-    /** Read a best price or the marginal price at a configured Jita order-book depth. */
+    /** Read the best bid or marginal price at the requested Jita order-book quantity. */
     private function snapshotJitaPrice(int $typeId, string $regionId, string $side, ?int $depth = null): ?array
     {
-        // A configured depth means the marginal price at the Nth unit in the
-        // Jita IV - Moon 4 order book, not the best top-of-book price. This is
-        // what the per-mineral depth controls in the admin pricing panel mean.
+        // A requested quantity means the marginal price at the Nth unit in the
+        // Jita IV - Moon 4 order book, not the best top-of-book price.
         if ($depth !== null && $depth > 1) {
             $isBuy = $side !== 'sell';
             $locationId = (int) config('buyback.jita_station_id', 60003760);
