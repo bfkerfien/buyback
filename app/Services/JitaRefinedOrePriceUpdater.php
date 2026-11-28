@@ -59,6 +59,7 @@ final class JitaRefinedOrePriceUpdater
             ->groupBy('type_id');
 
         $records = [];
+        $createdAt = now();
         $skipped = 0;
         $regionId = (string) config('buyback.region_id', '10000002');
 
@@ -104,8 +105,8 @@ final class JitaRefinedOrePriceUpdater
                 'buy_price' => round($batchValue / $portionSize, 4),
                 'sell_price' => null,
                 'observed_at' => $observedAt,
-                'created_at' => now(),
-                'updated_at' => now(),
+                'created_at' => $createdAt,
+                'updated_at' => $createdAt,
             ];
         }
 
