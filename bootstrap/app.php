@@ -34,7 +34,7 @@ return Application::configure(basePath: dirname(__DIR__))
             ->onOneServer();
 
         $schedule->job(new RefreshPlanetaryInteractionPrices(), 'planetary-prices')
-            ->everyTwentyMinutes()
+            ->cron('*/20 * * * *')
             ->onOneServer();
 
         $schedule->job(new RefreshSpecialJitaBuyPrices(), 'special-prices')
