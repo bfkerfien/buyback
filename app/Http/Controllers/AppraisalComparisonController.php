@@ -97,7 +97,8 @@ class AppraisalComparisonController extends Controller
             $sourceData = json_decode($quoteItem->source_data ?? '{}', true) ?: [];
             $actualPayout = (float) ($sourceData['payout_value'] ?? 0);
             $actualRate = (float) ($sourceData['payout_percent'] ?? 0);
-            $payoutBase = max(0, (float) $quoteItem->line_value - (float) ($sourceData['shipping_cost'] ?? 0));
+            $payoutBase = (float) $quoteItem->line_value;
+            $shippingCost = max(0, (float) ($sourceData['shipping_cost'] ?? 0));
             abort_if(abs($actualRate - (float) $data['quote_payout_percent']) > 0.011
                 || abs($payoutBase - (float) $data['payout_base_value']) > 0.02
                 || abs($actualPayout / max(1, (int) $quoteItem->quantity) - (float) $data['buyback_unit_payout']) > 0.02,
@@ -111,7 +112,8 @@ class AppraisalComparisonController extends Controller
             ]])['lines'][0] ?? null;
             abort_unless($current, 409, 'Could not refresh this item calculation. Run the comparison again.');
             $currentRate = (float) $current['payout_percent'];
-            $currentBase = max(0, (float) $current['line_value'] - (float) $current['shipping_cost']);
+            $currentBase = (float) $current['line_value'];
+            $currentShipping = (float) $current['shipping_cost'];
             $currentUnit = (int) $current['quantity'] > 0
                 ? (float) $current['payout_value'] / (int) $current['quantity'] : 0.0;
             abort_if(abs($currentRate - (float) $data['quote_payout_percent']) > 0.011
@@ -120,13 +122,14 @@ class AppraisalComparisonController extends Controller
                 409,
                 'Your current appraisal data changed. Run the comparison again before saving this rate.');
             $payoutBase = $currentBase;
+            $shippingCost = $currentShipping;
         }
 
         $targetUnitPayout = (float) $data['target_unit_payout'];
-        $next = round(($targetUnitPayout * (int) $data['buyback_quantity'] / $payoutBase) * 100, 2);
+        $next = round((($targetUnitPayout * (int) $data['buyback_quantity'] + $shippingCost) / $payoutBase) * 100, 2);
         abort_if(!is_finite($next) || $next < 0.01 || $next > 999.99, 422, 'Calculated item payout percentage is outside the supported range.');
 
-        DB::transaction(function () use ($request, $item, $next, $data, $targetUnitPayout): void {
+        DB::transaction(function () use ($request, $item, $next, $data, $targetUnitPayout, $shippingCost): void {
             DB::table('appraisal_item_payout_rules')->updateOrInsert(
                 ['type_id' => (int) $item->type_id],
                 [
@@ -150,6 +153,7 @@ class AppraisalComparisonController extends Controller
                     'buyback_unit_payout_before_save' => (float) $data['buyback_unit_payout'],
                     'previous_payout_percent' => (float) $data['quote_payout_percent'],
                     'payout_base_value' => (float) $data['payout_base_value'],
+                    'payout_shipping_cost' => $shippingCost,
                     'saved_payout_percent' => $next,
                     'margin_percent' => 0.05,
                 ]),
@@ -219,7 +223,8 @@ class AppraisalComparisonController extends Controller
                     'effective_rate_percent' => $line['effective_rate_percent'],
                     'ore_jita_buy_price' => $line['ore_jita_buy_price'],
                     'is_ore_or_ice' => $line['is_ore_or_ice'],
-                    'payout_base_value' => max(0, (float) $line['line_value'] - (float) $line['shipping_cost']),
+                    'payout_base_value' => (float) $line['line_value'],
+                    'payout_shipping_cost' => (float) $line['shipping_cost'],
                     'total_payout' => (float) $line['payout_value'],
                     'auto_calculated' => true,
                     'unit_payout' => (int) $line['quantity'] > 0
@@ -315,10 +320,12 @@ class AppraisalComparisonController extends Controller
                 'buyback_rate_reference' => !empty($buyback['is_ore_or_ice']) ? 'compressed Jita buy' : 'Jita buy after shipping',
                 'buyback_ore_jita_buy_price' => isset($buyback['ore_jita_buy_price']) ? (float) $buyback['ore_jita_buy_price'] : null,
                 'payout_base_value' => isset($buyback['payout_base_value']) ? (float) $buyback['payout_base_value'] : null,
+                'payout_shipping_cost' => isset($buyback['payout_shipping_cost']) ? (float) $buyback['payout_shipping_cost'] : null,
                 'recommended_payout_percent' => (!empty($buyback['type_id'])
                     && $highestReferencePayout !== null
                     && isset($buyback['payout_base_value']) && (float) $buyback['payout_base_value'] > 0)
-                    ? round(($highestReferencePayout * (int) ($buyback['quantity'] ?? 0) * 1.0005)
+                    ? round(($highestReferencePayout * (int) ($buyback['quantity'] ?? 0) * 1.0005
+                        + (float) ($buyback['payout_shipping_cost'] ?? 0))
                         / (float) $buyback['payout_base_value'] * 100, 2) : null,
                 'highest_reference_name' => $highestReferenceName,
                 'target_unit_payout' => $highestReferencePayout !== null ? $highestReferencePayout * 1.0005 : null,
@@ -518,7 +525,8 @@ class AppraisalComparisonController extends Controller
                             'price_multiplier_fixed_cost' => isset($source['price_multiplier_fixed_cost']) ? (float) $source['price_multiplier_fixed_cost'] : 0.0,
                             'quantity' => (int) $row->quantity,
                             'unit_price' => (float) $row->unit_price,
-                            'payout_base_value' => max(0, (float) $row->line_value - (float) ($source['shipping_cost'] ?? 0)),
+                            'payout_base_value' => (float) $row->line_value,
+                            'payout_shipping_cost' => max(0, (float) ($source['shipping_cost'] ?? 0)),
                             'total_payout' => $payout,
                             'unit_payout' => $payout !== null && (int) $row->quantity > 0 ? $payout / (int) $row->quantity : null,
                         ];

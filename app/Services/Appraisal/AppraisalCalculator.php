@@ -189,8 +189,10 @@ final class AppraisalCalculator
             }
             $payoutPercent ??= $defaultRate;
 
-            $netBeforePayout = max(0.0, $grossValue - $shippingCost);
-            $payoutValue = $unitPrice !== null ? round($netBeforePayout * $payoutPercent / 100, 2) : 0.0;
+            // Apply the configured rate to the full current market value, then
+            // deduct the fixed shipping charge as a separate cost.
+            $percentagePayout = round($grossValue * $payoutPercent / 100, 2);
+            $payoutValue = $unitPrice !== null ? max(0.0, round($percentagePayout - $shippingCost, 2)) : 0.0;
             $missingPrice = $unitPrice === null;
             $lines[] = [
                 'type_id' => $typeId,
@@ -201,7 +203,7 @@ final class AppraisalCalculator
                 'payout_percent' => $payoutPercent,
                 'item_price_multiplier' => 1.0,
                 'price_multiplier_base_value' => round($grossValue * $payoutPercent / 100, 2),
-                'price_multiplier_fixed_cost' => round($shippingCost * $payoutPercent / 100, 2),
+                'price_multiplier_fixed_cost' => $shippingCost,
                 'payout_value' => $payoutValue,
                 'shipping_cost' => $shippingCost,
                 'shipping_cost_per_m3' => $appliedShippingCostPerM3,
