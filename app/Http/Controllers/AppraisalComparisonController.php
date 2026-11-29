@@ -163,6 +163,11 @@ class AppraisalComparisonController extends Controller
             ]);
         });
 
+        $savedRule = DB::table('appraisal_item_payout_rules')
+            ->where('type_id', (int) $item->type_id)
+            ->first(['payout_percent']);
+        abort_unless($savedRule && abs((float) $savedRule->payout_percent - $next) < 0.005, 500, 'The item payout rule did not persist. Refresh the comparison and try again.');
+
         return response()->json([
             'saved' => true,
             'type_id' => (int) $item->type_id,
@@ -220,6 +225,7 @@ class AppraisalComparisonController extends Controller
                     'type_id' => (int) $line['type_id'],
                     'quantity' => (int) $line['quantity'],
                     'payout_percent' => (float) $line['payout_percent'],
+                    'rate_source' => $line['rate_source'],
                     'effective_rate_percent' => $line['effective_rate_percent'],
                     'ore_jita_buy_price' => $line['ore_jita_buy_price'],
                     'is_ore_or_ice' => $line['is_ore_or_ice'],
@@ -260,8 +266,11 @@ class AppraisalComparisonController extends Controller
             $indexed[$source] = collect($items)->keyBy(fn ($item) => $this->key($item['name']));
         }
         $names = collect($indexed)->flatMap(fn ($items) => $items->keys())->unique()->sort()->values();
+        $savedItemRules = DB::table('appraisal_item_payout_rules')
+            ->whereIn('type_id', collect($indexed['EveBuyback'])->pluck('type_id')->filter()->unique())
+            ->pluck('payout_percent', 'type_id');
 
-        $rows = $names->map(function ($key) use ($indexed) {
+        $rows = $names->map(function ($key) use ($indexed, $savedItemRules) {
             $holo = $indexed['Holo']->get($key);
             $buyback = $indexed['EveBuyback']->get($key);
             $marketbaiters = $indexed['MarketBaiters']->get($key);
@@ -316,6 +325,10 @@ class AppraisalComparisonController extends Controller
                 'buyback_name' => $buyback['name'] ?? null,
                 'quote_item_id' => isset($buyback['quote_item_id']) ? (int) $buyback['quote_item_id'] : null,
                 'quote_payout_percent' => isset($buyback['payout_percent']) ? (float) $buyback['payout_percent'] : null,
+                'buyback_rate_source' => $buyback['rate_source'] ?? null,
+                'buyback_item_rule_saved' => isset($buyback['type_id']) && $savedItemRules->has((int) $buyback['type_id']),
+                'buyback_saved_item_rule_percent' => isset($buyback['type_id'])
+                    ? (float) ($savedItemRules->get((int) $buyback['type_id']) ?? 0) : null,
                 'buyback_effective_rate_percent' => isset($buyback['effective_rate_percent']) ? (float) $buyback['effective_rate_percent'] : null,
                 'buyback_rate_reference' => !empty($buyback['is_ore_or_ice']) ? 'compressed Jita buy' : 'Jita buy after shipping',
                 'buyback_ore_jita_buy_price' => isset($buyback['ore_jita_buy_price']) ? (float) $buyback['ore_jita_buy_price'] : null,
@@ -520,6 +533,7 @@ class AppraisalComparisonController extends Controller
                             'type_id' => (int) $row->type_id,
                             'quote_item_id' => (int) $row->id,
                             'payout_percent' => isset($source['payout_percent']) ? (float) $source['payout_percent'] : null,
+                            'rate_source' => $source['rate_source'] ?? null,
                             'item_price_multiplier' => isset($source['item_price_multiplier']) ? (float) $source['item_price_multiplier'] : 1.0,
                             'price_multiplier_base_value' => isset($source['price_multiplier_base_value']) ? (float) $source['price_multiplier_base_value'] : null,
                             'price_multiplier_fixed_cost' => isset($source['price_multiplier_fixed_cost']) ? (float) $source['price_multiplier_fixed_cost'] : 0.0,
