@@ -128,7 +128,7 @@ class AppraisalComparisonController extends Controller
         $next = round((($targetUnitPayout * (int) $data['buyback_quantity'] + $shippingCost) / $payoutBase) * 100, 2);
         abort_if(!is_finite($next) || $next < 0.01 || $next > 999.99, 422, 'Calculated item payout percentage is outside the supported range.');
 
-        DB::transaction(function () use ($request, $item, $next, $data, $targetUnitPayout, $shippingCost): void {
+        DB::transaction(function () use ($request, $item, $next, $data, $targetUnitPayout, $shippingCost, $quoteItemId): void {
             DB::table('appraisal_item_payout_rules')->updateOrInsert(
                 ['type_id' => (int) $item->type_id],
                 [
