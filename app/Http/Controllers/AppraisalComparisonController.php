@@ -443,16 +443,17 @@ class AppraisalComparisonController extends Controller
             $quantity = (int) str_replace(',', '', $quantityText);
             if ($quantity < 1) continue;
 
-            // Holo's row has three <td>s: Buyback Price, pricing basis, Why.
+            // Holo's Buyback Price cell is the stack total. Normalize it the
+            // same way as pasted Holo results before comparing per-unit rates.
             $priceText = trim(html_entity_decode(strip_tags($cells[1][0]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
-            if (!preg_match('/([0-9][0-9,]*(?:\.[0-9]+)?)\s*ISK/i', $priceText, $priceMatch)) continue;
-            $unitPayout = (float) str_replace(',', '', $priceMatch[1]);
+            $valuation = $this->parseHoloValuation($priceText, $quantity);
+            if (!$valuation) continue;
             $basis = trim(html_entity_decode(strip_tags($cells[1][1] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
             $items[] = [
                 'name' => $name,
                 'quantity' => $quantity,
-                'unit_payout' => $unitPayout,
-                'total_payout' => $unitPayout * $quantity,
+                'unit_payout' => $valuation['unit_payout'],
+                'total_payout' => $valuation['total_payout'],
                 'payout_basis' => $basis !== '' ? $basis : null,
             ];
         }
