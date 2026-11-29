@@ -69,7 +69,7 @@ class AppraisalComparisonController extends Controller
 
         $data = $request->validate([
             'type_id' => ['required', 'integer', 'min:1'],
-            'name' => ['required', 'string', 'max:255'],
+            'name' => ['nullable', 'string', 'max:255'],
             'quote_item_id' => ['nullable', 'integer', 'min:1'],
             'buyback_quantity' => ['required', 'integer', 'min:1'],
             'quote_payout_percent' => ['required', 'numeric', 'min:0.01', 'max:999.99'],
@@ -80,7 +80,6 @@ class AppraisalComparisonController extends Controller
 
         $item = DB::table('eve_item_types')
             ->where('type_id', $data['type_id'])
-            ->where('type_name', $data['name'])
             ->where('published', true)
             ->first(['type_id', 'type_name']);
         abort_unless($item, 422, 'The compared item no longer matches a published SDE item. Run the comparison again.');
