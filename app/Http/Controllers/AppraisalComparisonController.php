@@ -290,10 +290,10 @@ class AppraisalComparisonController extends Controller
             $priceStatus = !$comparable ? 'not_comparable'
                 : (abs($difference) < 0.005 ? 'equal'
                 : ($difference > 0 ? 'buyback_higher' : 'holo_higher'));
-            $referencePayouts = collect([
-                'Holo' => $holoPayout,
-                'MarketBaiters' => $marketbaitersPayout,
-            ])->filter(fn ($payout) => $payout !== null && $payout > 0);
+            // Rate-match buttons target Holo only. MarketBaiters' later fee
+            // makes its payout unsuitable as a payout-rule target.
+            $referencePayouts = collect(['Holo' => $holoPayout])
+                ->filter(fn ($payout) => $payout !== null && $payout > 0);
             $highestReferenceName = $referencePayouts->isEmpty() ? null : $referencePayouts->sortDesc()->keys()->first();
             $highestReferencePayout = $highestReferenceName === null ? null : (float) $referencePayouts->get($highestReferenceName);
             $buybackRank = 'uncompared';
