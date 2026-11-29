@@ -96,6 +96,8 @@ class AppraisalController extends Controller
                         'payout_value' => $line['payout_value'],
                         'shipping_cost' => $line['shipping_cost'] ?? 0,
                         'shipping_cost_per_m3' => $line['shipping_cost_per_m3'] ?? 350,
+                        'shipping_charge_waived' => (bool) ($line['shipping_charge_waived'] ?? false),
+                        'shipping_waived_through' => $line['shipping_waived_through'] ?? null,
                         'ore_jita_buy_price' => $line['ore_jita_buy_price'] ?? null,
                         'effective_rate_percent' => $line['effective_rate_percent'] ?? null,
                         'is_ore_or_ice' => (bool) ($line['is_ore_or_ice'] ?? false),

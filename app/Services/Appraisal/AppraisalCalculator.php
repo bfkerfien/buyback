@@ -135,7 +135,6 @@ final class AppraisalCalculator
             $compressedReference = $compressedMarket ? (float) $compressedMarket->buy_price : null;
             $volumeM3 = max(0.0, (float) ($type->volume ?? 0));
             $grossValue = $unitPrice !== null ? round($unitPrice * $quantity, 2) : 0.0;
-            $shippingCost = round($volumeM3 * $quantity * $shippingCostPerM3, 2);
 
             $rateSource = 'default';
             $payoutPercent = $fixedPayoutPercent;
@@ -149,6 +148,10 @@ final class AppraisalCalculator
             }
 
             $isPi = $categoryId === 43 && in_array((int) $type->group_id, [1042, 1034, 1040, 1041], true);
+            $piShippingWaivedThrough = '2026-12-23';
+            $piShippingWaived = $isPi && now('America/New_York')->toDateString() <= $piShippingWaivedThrough;
+            $appliedShippingCostPerM3 = $piShippingWaived ? 0.0 : $shippingCostPerM3;
+            $shippingCost = round($volumeM3 * $quantity * $appliedShippingCostPerM3, 2);
             $isMineral = mb_strtolower($categoryName) === 'material'
                 && in_array(mb_strtolower((string) $type->group_name), ['mineral', 'moon materials'], true);
             $isIceProduct = in_array(mb_strtolower((string) $type->type_name), [
@@ -201,7 +204,9 @@ final class AppraisalCalculator
                 'price_multiplier_fixed_cost' => round($shippingCost * $payoutPercent / 100, 2),
                 'payout_value' => $payoutValue,
                 'shipping_cost' => $shippingCost,
-                'shipping_cost_per_m3' => $shippingCostPerM3,
+                'shipping_cost_per_m3' => $appliedShippingCostPerM3,
+                'shipping_charge_waived' => $piShippingWaived,
+                'shipping_waived_through' => $piShippingWaived ? $piShippingWaivedThrough : null,
                 'ore_jita_buy_price' => $isOreOrIce ? $compressedReference : null,
                 'is_ore_or_ice' => $isOreOrIce,
                 'effective_rate_percent' => $isOreOrIce && $compressedReference !== null && $compressedReference > 0
