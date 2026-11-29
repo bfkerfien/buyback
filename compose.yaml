@@ -157,6 +157,7 @@ services:
     environment:
       PMA_HOST: db
       PMA_PORT: 3306
+      PMA_ABSOLUTE_URI: https://db.evebb.icu/
       UPLOAD_LIMIT: 32M
     ports:
       - "127.0.0.1:18081:80"
@@ -165,6 +166,15 @@ services:
         condition: service_healthy
     networks:
       - internal
+      - traefik
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=traefik"
+      - "traefik.http.routers.phpmyadmin.rule=Host(`db.evebb.icu`)"
+      - "traefik.http.routers.phpmyadmin.entrypoints=websecure"
+      - "traefik.http.routers.phpmyadmin.tls=true"
+      - "traefik.http.routers.phpmyadmin.tls.certresolver=letsencrypt"
+      - "traefik.http.services.phpmyadmin.loadbalancer.server.port=80"
 
   cache:
     image: redis:7-alpine
