@@ -363,6 +363,11 @@ class AppraisalComparisonController extends Controller
             'comparable_items' => $rows->whereIn('price_status', ['equal', 'buyback_higher', 'holo_higher'])->count(),
             'holo_higher' => $rows->where('price_status', 'holo_higher')->count(),
             'buyback_higher' => $rows->where('price_status', 'buyback_higher')->count(),
+            'marketbaiters_higher' => $rows->filter(fn ($row) =>
+                $row['marketbaiters_unit_payout'] !== null
+                && $row['buyback_unit_payout'] !== null
+                && $row['marketbaiters_unit_payout'] > $row['buyback_unit_payout']
+            )->count(),
             'equal_payout' => $rows->where('price_status', 'equal')->count(),
             'not_comparable' => $rows->where('price_status', 'not_comparable')->count(),
             'holo_total_payout' => $holoTotalPayout,
