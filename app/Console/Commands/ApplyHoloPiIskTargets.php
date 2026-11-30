@@ -130,9 +130,9 @@ class ApplyHoloPiIskTargets extends Command
                 return self::FAILURE;
             }
 
-            $existing = DB::table('appraisal_pi_buy_rules')
+            $existing = DB::table('appraisal_payout_rules')
                 ->where('type_id', $item->type_id)
-                ->value('buy_percent');
+                ->value('payout_percent');
 
             $rows[] = [
                 'type_id' => (int) $item->type_id,
@@ -168,11 +168,11 @@ class ApplyHoloPiIskTargets extends Command
 
         DB::transaction(function () use ($rows): void {
             foreach ($rows as $row) {
-                DB::table('appraisal_pi_buy_rules')->updateOrInsert(
+                DB::table('appraisal_payout_rules')->updateOrInsert(
                     ['type_id' => $row['type_id']],
                     [
                         'type_name' => $row['type_name'],
-                        'buy_percent' => $row['new_rate'],
+                        'payout_percent' => $row['new_rate'],
                         'created_at' => now(),
                         'updated_at' => now(),
                     ]

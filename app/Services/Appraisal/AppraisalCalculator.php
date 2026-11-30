@@ -93,9 +93,6 @@ final class AppraisalCalculator
 
         $itemPayoutRules = DB::table('appraisal_payout_rules')
             ->whereNotNull('type_id')->get()->keyBy('type_id');
-        $payoutRules = DB::table('appraisal_payout_rules')
-            ->whereNotNull('category_id')->get()->keyBy('category_id');
-        $piBuyRules = DB::table('appraisal_pi_buy_rules')->get()->keyBy('type_id');
         $systemSettings = DB::table('buyback_system_status')->pluck('status_value', 'status_key');
         $gasNames = DB::table('eve_item_types as t')
             ->join('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
@@ -144,11 +141,6 @@ final class AppraisalCalculator
                 $payoutPercent = (float) $itemPayoutRules[$typeId]->payout_percent;
                 $rateSource = 'appraisal_payout_rules:item';
             }
-            if ($payoutPercent === null && isset($payoutRules[$categoryId])) {
-                $payoutPercent = (float) $payoutRules[$categoryId]->payout_percent;
-                $rateSource = 'appraisal_payout_rules';
-            }
-
             $isPi = $categoryId === 43 && in_array((int) $type->group_id, [1042, 1034, 1040, 1041], true);
             $piShippingWaivedThrough = '2026-12-23';
             $piShippingWaived = $isPi && now('America/New_York')->toDateString() <= $piShippingWaivedThrough;
@@ -184,10 +176,6 @@ final class AppraisalCalculator
                     $payoutPercent = (float) $systemSettings->get($key, $systemSettings->get($globalKey));
                     $rateSource = $systemSettings->has($key) ? 'gas_item_percent' : 'gas_percent';
                 }
-            }
-            if ($payoutPercent === null && $isPi && isset($piBuyRules[$typeId])) {
-                $payoutPercent = (float) $piBuyRules[$typeId]->buy_percent;
-                $rateSource = 'appraisal_pi_buy_rules';
             }
             $payoutPercent ??= $defaultRate;
 
