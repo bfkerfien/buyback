@@ -91,8 +91,10 @@ final class AppraisalCalculator
             $currentPrices[(int) $type->type_id] = $derived ?? $rows->first();
         }
 
-        $itemPayoutRules = DB::table('appraisal_item_payout_rules')->get()->keyBy('type_id');
-        $payoutRules = DB::table('appraisal_payout_rules')->get()->keyBy('category_id');
+        $itemPayoutRules = DB::table('appraisal_payout_rules')
+            ->whereNotNull('type_id')->get()->keyBy('type_id');
+        $payoutRules = DB::table('appraisal_payout_rules')
+            ->whereNotNull('category_id')->get()->keyBy('category_id');
         $piBuyRules = DB::table('appraisal_pi_buy_rules')->get()->keyBy('type_id');
         $systemSettings = DB::table('buyback_system_status')->pluck('status_value', 'status_key');
         $gasNames = DB::table('eve_item_types as t')
@@ -140,7 +142,7 @@ final class AppraisalCalculator
             $payoutPercent = $fixedPayoutPercent;
             if ($payoutPercent === null && isset($itemPayoutRules[$typeId])) {
                 $payoutPercent = (float) $itemPayoutRules[$typeId]->payout_percent;
-                $rateSource = 'appraisal_item_payout_rules';
+                $rateSource = 'appraisal_payout_rules:item';
             }
             if ($payoutPercent === null && isset($payoutRules[$categoryId])) {
                 $payoutPercent = (float) $payoutRules[$categoryId]->payout_percent;

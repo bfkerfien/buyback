@@ -129,7 +129,7 @@ class AppraisalComparisonController extends Controller
         abort_if(!is_finite($next) || $next < 0.01 || $next > 999.99, 422, 'Calculated item payout percentage is outside the supported range.');
 
         DB::transaction(function () use ($request, $item, $next, $data, $targetUnitPayout, $shippingCost, $quoteItemId): void {
-            DB::table('appraisal_item_payout_rules')->updateOrInsert(
+            DB::table('appraisal_payout_rules')->updateOrInsert(
                 ['type_id' => (int) $item->type_id],
                 [
                     'type_name' => $item->type_name,
@@ -142,7 +142,7 @@ class AppraisalComparisonController extends Controller
 
             DB::table('audit_logs')->insert([
                 'user_id' => $request->user()->id,
-                'action' => 'appraisal_item_payout_rule.saved_from_comparison',
+                'action' => 'appraisal_payout_rule.saved_from_comparison',
                 'subject_type' => 'eve_item_type',
                 'subject_id' => $item->type_id,
                 'details' => json_encode([
@@ -162,7 +162,7 @@ class AppraisalComparisonController extends Controller
             ]);
         });
 
-        $savedRule = DB::table('appraisal_item_payout_rules')
+        $savedRule = DB::table('appraisal_payout_rules')
             ->where('type_id', (int) $item->type_id)
             ->first(['payout_percent']);
         abort_unless($savedRule && abs((float) $savedRule->payout_percent - $next) < 0.005, 500, 'The item payout rule did not persist. Refresh the comparison and try again.');
@@ -265,7 +265,7 @@ class AppraisalComparisonController extends Controller
             $indexed[$source] = collect($items)->keyBy(fn ($item) => $this->key($item['name']));
         }
         $names = collect($indexed)->flatMap(fn ($items) => $items->keys())->unique()->sort()->values();
-        $savedItemRules = DB::table('appraisal_item_payout_rules')
+        $savedItemRules = DB::table('appraisal_payout_rules')
             ->whereIn('type_id', collect($indexed['EveBuyback'])->pluck('type_id')->filter()->unique())
             ->pluck('payout_percent', 'type_id');
 
