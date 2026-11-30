@@ -47,6 +47,7 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::post('/admin/ore-shipping-cost', [PayoutRuleController::class, 'storeOreShippingCost'])->middleware('admin')->name('admin.ore-shipping-cost.store');
     Route::post('/admin/ice-pricing', [PayoutRuleController::class, 'storeIcePricing'])->middleware('admin')->name('admin.ice-pricing.store');
     Route::post('/admin/gas-pricing', [PayoutRuleController::class, 'storeGasPricing'])->middleware('admin')->name('admin.gas-pricing.store');
+    Route::post('/admin/site-banners', [PayoutRuleController::class, 'storeSiteBanners'])->middleware('admin')->name('admin.site-banners.store');
     Route::post('/admin/appraisal-ore-rules', [PayoutRuleController::class, 'storeOre'])->middleware('admin')->name('admin.appraisal-ore-rules.store');
     Route::delete('/admin/appraisal-ore-rules/{typeId}', [PayoutRuleController::class, 'destroyOre'])->middleware('admin')->whereNumber('typeId')->name('admin.appraisal-ore-rules.destroy');
     Route::post('/runner/jobs', [OperationsController::class, 'createJob'])->middleware('admin')->name('runner.jobs.create');

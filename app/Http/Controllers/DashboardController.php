@@ -237,7 +237,15 @@ class DashboardController extends Controller
             ? DB::table('buyback_system_status')->where('status_key', 'like', 'gas_%')->pluck('status_value', 'status_key')
             : collect();
 
-        return view('dashboard', compact('user', 'accountAppraisals', 'contractCharacter', 'myEveContracts', 'contractBoardStatus', 'contractBoardMessage', 'myEveCharacter', 'myOutstandingContracts', 'myOutstandingContractStatus', 'myOutstandingContractMessage', 'quotes', 'expiredQuotes', 'archivedQuotes', 'adminQuotes', 'adminAppraisalItems', 'admin', 'adminMetrics', 'lastJitaPriceRefreshAt', 'lastJitaPriceRefreshCount', 'catalogPublishedTypeCount', 'oreTypes', 'mineralTypes', 'mineralPricingSettings', 'oreShippingCostPerM3', 'moonMineralTypes', 'iceTypes', 'iceProductTypes', 'icePricingSettings', 'iceProductPrices', 'compressedGasTypes', 'gasPricingSettings'));
+        $siteBannerSettings = DB::table('buyback_system_status')
+            ->whereIn('status_key', [
+                'site_banner_serving_enabled', 'site_banner_serving_message',
+                'site_banner_accepting_enabled', 'site_banner_accepting_message',
+                'site_banner_evaluation_enabled', 'site_banner_evaluation_message',
+            ])
+            ->pluck('status_value', 'status_key');
+
+        return view('dashboard', compact('user', 'accountAppraisals', 'contractCharacter', 'myEveContracts', 'contractBoardStatus', 'contractBoardMessage', 'myEveCharacter', 'myOutstandingContracts', 'myOutstandingContractStatus', 'myOutstandingContractMessage', 'quotes', 'expiredQuotes', 'archivedQuotes', 'adminQuotes', 'adminAppraisalItems', 'admin', 'adminMetrics', 'lastJitaPriceRefreshAt', 'lastJitaPriceRefreshCount', 'catalogPublishedTypeCount', 'oreTypes', 'mineralTypes', 'mineralPricingSettings', 'oreShippingCostPerM3', 'moonMineralTypes', 'iceTypes', 'iceProductTypes', 'icePricingSettings', 'iceProductPrices', 'compressedGasTypes', 'gasPricingSettings', 'siteBannerSettings'));
     }
 
 

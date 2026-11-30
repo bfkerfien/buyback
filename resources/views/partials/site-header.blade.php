@@ -1,27 +1,43 @@
 @php
     $siteCharacter = auth()->check() ? auth()->user()->characters()->orderByDesc('last_authenticated_at')->first() : null;
+    $siteBannerSettings = \Illuminate\Support\Facades\DB::table('buyback_system_status')
+        ->whereIn('status_key', [
+            'site_banner_serving_enabled', 'site_banner_serving_message',
+            'site_banner_accepting_enabled', 'site_banner_accepting_message',
+            'site_banner_evaluation_enabled', 'site_banner_evaluation_message',
+        ])
+        ->pluck('status_value', 'status_key');
+    $servingBannerMessage = $siteBannerSettings->get('site_banner_serving_message', 'NOW SERVING: Branch - Tenal - Northern Deklein Any Station || Join our Discord for help or comments.');
+    $acceptingBannerMessage = $siteBannerSettings->get('site_banner_accepting_message', 'ACCEPTING: Compressed Ore - Compressed Ice - Uncompressed Gas - PI Materials - Exploration Loot || NO UNCOMPRESSED ORE OR RAW MINERALS');
+    $evaluationBannerMessage = $siteBannerSettings->get('site_banner_evaluation_message', 'EVALUATION MODE: IF I CANCEL YOUR CONTRACT, WATCH FOR EVE MAIL. I VERIFY TO ENSURE THE EVALUATION IS FAIR TO YOU AND ACCURATE FOR ME.');
 @endphp
 
-<div class="slyce-buying-banner" role="status" aria-label="Now serving Branch, Tenal, and Northern Deklein at any station. Join our Discord for help or comments.">
+@if((string) $siteBannerSettings->get('site_banner_serving_enabled', '1') === '1')
+<div class="slyce-buying-banner" role="status" aria-label="{{ $servingBannerMessage }}">
     <div class="slyce-buying-banner-track">
-        <span>NOW SERVING: Branch - Tenal - Northern Deklein Any Station || Join our Discord for help or comments.</span>
-        <span aria-hidden="true">NOW SERVING: Branch - Tenal - Northern Deklein Any Station || Join our Discord for help or comments.</span>
+        <span>{{ $servingBannerMessage }}</span>
+        <span aria-hidden="true">{{ $servingBannerMessage }}</span>
     </div>
 </div>
+@endif
 
-<div class="acceptance-banner" role="status" aria-label="Accepting compressed ore, compressed ice, uncompressed gas, PI materials, and exploration loot; no uncompressed ore or raw minerals">
+@if((string) $siteBannerSettings->get('site_banner_accepting_enabled', '1') === '1')
+<div class="acceptance-banner" role="status" aria-label="{{ $acceptingBannerMessage }}">
     <div class="acceptance-banner-track">
-        <span>ACCEPTING: Compressed Ore - Compressed Ice - Uncompressed Gas - PI Materials - Exploration Loot || NO UNCOMPRESSED ORE OR RAW MINERALS</span>
-        <span aria-hidden="true">ACCEPTING: Compressed Ore - Compressed Ice - Uncompressed Gas - PI Materials - Exploration Loot || NO UNCOMPRESSED ORE OR RAW MINERALS</span>
+        <span>{{ $acceptingBannerMessage }}</span>
+        <span aria-hidden="true">{{ $acceptingBannerMessage }}</span>
     </div>
 </div>
+@endif
 
-<div class="evaluation-banner" role="status" aria-label="Evaluation mode: if I cancel your contract, watch for EVE Mail. I verify to ensure the evaluation is fair to you and accurate for me.">
+@if((string) $siteBannerSettings->get('site_banner_evaluation_enabled', '1') === '1')
+<div class="evaluation-banner" role="status" aria-label="{{ $evaluationBannerMessage }}">
     <div class="evaluation-banner-track">
-        <span>EVALUATION MODE: IF I CANCEL YOUR CONTRACT, WATCH FOR EVE MAIL. I VERIFY TO ENSURE THE EVALUATION IS FAIR TO YOU AND ACCURATE FOR ME.</span>
-        <span aria-hidden="true">EVALUATION MODE: IF I CANCEL YOUR CONTRACT, WATCH FOR EVE MAIL. I VERIFY TO ENSURE THE EVALUATION IS FAIR TO YOU AND ACCURATE FOR ME.</span>
+        <span>{{ $evaluationBannerMessage }}</span>
+        <span aria-hidden="true">{{ $evaluationBannerMessage }}</span>
     </div>
 </div>
+@endif
 
 <header class="site-header">
     <a class="site-brand" href="{{ auth()->check() ? route('dashboard') : route('home') }}">

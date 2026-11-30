@@ -9,6 +9,50 @@ use Illuminate\Validation\ValidationException;
 
 class PayoutRuleController extends Controller
 {
+    public function storeSiteBanners(Request $request): RedirectResponse
+    {
+        abort_unless($request->user()->isAdmin(), 403);
+
+        $data = $request->validate([
+            'banners' => ['required', 'array'],
+            'banners.serving.enabled' => ['required', 'in:0,1'],
+            'banners.serving.message' => ['required', 'string', 'max:500'],
+            'banners.accepting.enabled' => ['required', 'in:0,1'],
+            'banners.accepting.message' => ['required', 'string', 'max:500'],
+            'banners.evaluation.enabled' => ['required', 'in:0,1'],
+            'banners.evaluation.message' => ['required', 'string', 'max:500'],
+        ]);
+
+        $settings = [];
+        foreach (['serving', 'accepting', 'evaluation'] as $banner) {
+            $values = $data['banners'][$banner];
+            $settings['site_banner_' . $banner . '_enabled'] = $values['enabled'];
+            $settings['site_banner_' . $banner . '_message'] = trim($values['message']);
+        }
+
+        DB::transaction(function () use ($settings, $request): void {
+            foreach ($settings as $key => $value) {
+                DB::table('buyback_system_status')->updateOrInsert(
+                    ['status_key' => $key],
+                    ['status_value' => (string) $value]
+                );
+            }
+
+            DB::table('audit_logs')->insert([
+                'user_id' => $request->user()->id,
+                'action' => 'site_banners.updated',
+                'subject_type' => 'site_banners',
+                'subject_id' => null,
+                'details' => json_encode($settings),
+                'ip_address' => $request->ip(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        });
+
+        return back()->with('status', 'Site banners saved. Changes appear across the site immediately.');
+    }
+
     public function storeMineralPricing(Request $request): RedirectResponse
     {
         abort_unless($request->user()->isAdmin(), 403);
