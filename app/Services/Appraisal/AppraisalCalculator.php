@@ -275,7 +275,7 @@ final class AppraisalCalculator
                     'ice_buy_depth_' . $typeId,
                     1000
                 ));
-                $marketPrice = $this->snapshotJitaPrice($typeId, $regionId);
+                $marketPrice = $this->snapshotJitaPrice($typeId, $regionId, $depth);
 
                 if ($marketPrice === null) {
                     $unpricedTypes[] = $item['name']
