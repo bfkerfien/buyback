@@ -42,6 +42,7 @@ final class JitaMarketPriceRefresher
     public function refreshTypes(array $typeIds, array $depthsByType = []): array
     {
         $typeIds = $this->normalizeTypeIds($typeIds);
+        $depthsByType = $this->resolveDepths($typeIds, $depthsByType);
         $saved = 0;
         $failed = 0;
 
@@ -125,6 +126,77 @@ final class JitaMarketPriceRefresher
         }
 
         return $orders;
+    }
+
+    /**
+     * Resolve per-type depth settings for background workers as well as appraisals.
+     * Explicit caller values win; otherwise use persisted admin settings and the
+     * same mineral/ice/gas defaults used by the appraisal calculator.
+     *
+     * @param array<int, int> $typeIds
+     * @param array<int|string, int> $provided
+     * @return array<int, int>
+     */
+    private function resolveDepths(array $typeIds, array $provided): array
+    {
+        $depthKeys = [];
+        foreach ($typeIds as $typeId) {
+            $depthKeys[] = 'mineral_buy_depth_' . $typeId;
+            $depthKeys[] = 'ice_buy_depth_' . $typeId;
+        }
+        $settings = DB::table('buyback_system_status')
+            ->whereIn('status_key', array_merge($depthKeys, ['gas_buy_depth']))
+            ->pluck('status_value', 'status_key');
+        $gasDepth = max(1, (int) $settings->get('gas_buy_depth', 50000));
+        $defaultMineralDepths = [
+            'Tritanium' => 150000000, 'Pyerite' => 30000000, 'Mexallon' => 3000000,
+            'Isogen' => 2000000, 'Nocxium' => 1000000, 'Zydrine' => 500000,
+            'Megacyte' => 500000, 'Morphite' => 45000,
+        ];
+        $iceProductNames = [
+            'heavy water', 'liquid ozone', 'strontium clathrates',
+            'nitrogen isotopes', 'oxygen isotopes', 'hydrogen isotopes', 'helium isotopes',
+        ];
+        $types = DB::table('eve_item_types as t')
+            ->leftJoin('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
+            ->whereIn('t.type_id', $typeIds)
+            ->get(['t.type_id', 't.type_name', 'g.group_name', 'g.category_name'])
+            ->keyBy('type_id');
+
+        $resolved = [];
+        foreach ($typeIds as $typeId) {
+            if (array_key_exists($typeId, $provided)) {
+                $resolved[$typeId] = max(1, (int) $provided[$typeId]);
+                continue;
+            }
+
+            $type = $types->get($typeId);
+            $name = (string) ($type->type_name ?? '');
+            $lowerName = mb_strtolower($name);
+            $group = mb_strtolower((string) ($type->group_name ?? ''));
+            $mineralKey = 'mineral_buy_depth_' . $typeId;
+            $iceKey = 'ice_buy_depth_' . $typeId;
+
+            if ($settings->has($mineralKey)) {
+                $depth = (int) $settings->get($mineralKey);
+            } elseif ($settings->has($iceKey)) {
+                $depth = (int) $settings->get($iceKey);
+            } elseif ($group === 'compressed gas') {
+                $depth = $gasDepth;
+            } elseif (in_array($group, ['ice', 'compressed ice'], true)
+                || in_array($lowerName, $iceProductNames, true)) {
+                $depth = 1000;
+            } elseif (mb_strtolower((string) ($type->category_name ?? '')) === 'material'
+                && $group === 'mineral') {
+                $depth = $defaultMineralDepths[$name] ?? 50000;
+            } else {
+                $depth = 1;
+            }
+
+            $resolved[$typeId] = max(1, $depth);
+        }
+
+        return $resolved;
     }
 
     /**
