@@ -86,6 +86,55 @@ final class AppraisalCalculator
                 || mb_strtolower((string) $type->category_name) === mb_strtolower($requiredCategoryName));
         $appraisedTypeIds = $appraisedTypes->pluck('type_id')->all();
 
+        // Each material is priced at its configured order-book depth. The
+        // refresher returns the marginal order price at that cumulative volume,
+        // not a weighted average or simply the highest visible bid.
+        $defaultMineralDepths = [
+            'Tritanium' => 150000000, 'Pyerite' => 30000000, 'Mexallon' => 3000000,
+            'Isogen' => 2000000, 'Nocxium' => 1000000, 'Zydrine' => 500000,
+            'Megacyte' => 500000, 'Morphite' => 45000,
+        ];
+        $iceProductNames = [
+            'heavy water', 'liquid ozone', 'strontium clathrates',
+            'nitrogen isotopes', 'oxygen isotopes', 'hydrogen isotopes', 'helium isotopes',
+        ];
+        $priceDepths = [];
+        foreach ($mineralTypes as $mineral) {
+            $materialId = (int) $mineral->type_id;
+            $isIceOutput = in_array(mb_strtolower($mineral->type_name), $iceProductNames, true);
+            $priceDepths[$materialId] = $isIceOutput
+                ? max(1, (int) $icePricingSettings->get('ice_buy_depth_' . $materialId, 1000))
+                : max(1, (int) $mineralPricingSettings->get(
+                    'mineral_buy_depth_' . $materialId,
+                    $defaultMineralDepths[$mineral->type_name] ?? 50000
+                ));
+        }
+        $gasDepth = max(1, (int) $gasPricingSettings->get('gas_buy_depth', 50000));
+        foreach ($appraisedTypes as $appraisedType) {
+            $appraisedId = (int) $appraisedType->type_id;
+            $appraisedName = mb_strtolower($appraisedType->type_name);
+            $appraisedGroup = mb_strtolower((string) ($appraisedType->group_name ?? ''));
+
+            $compressedName = str_starts_with($appraisedName, 'compressed ')
+                ? $appraisedType->type_name
+                : 'Compressed ' . $appraisedType->type_name;
+            $gasReference = $compressedGasTypes->get(mb_strtolower($compressedName));
+            if ($gasReference) {
+                $priceDepths[(int) $gasReference->type_id] = $gasDepth;
+            }
+            if (in_array($appraisedGroup, ['ice', 'compressed ice'], true)
+                || in_array($appraisedName, $iceProductNames, true)) {
+                $priceDepths[$appraisedId] = max(1, (int) $icePricingSettings->get('ice_buy_depth_' . $appraisedId, 1000));
+            }
+            if (mb_strtolower((string) ($appraisedType->category_name ?? '')) === 'material'
+                && $appraisedGroup === 'mineral') {
+                $priceDepths[$appraisedId] = max(1, (int) $mineralPricingSettings->get(
+                    'mineral_buy_depth_' . $appraisedId,
+                    $defaultMineralDepths[$appraisedType->type_name] ?? 50000
+                ));
+            }
+        }
+
         // Gas inventory is valued against its compressed counterpart, so refresh
         // those reference types as part of this same appraisal price pull.
         $compressedGasReferenceIds = $appraisedTypes->map(function ($type) use ($compressedGasTypes) {
@@ -97,11 +146,10 @@ final class AppraisalCalculator
 
         // Pull every required direct-market, gas-reference, and refining-output
         // price immediately before valuation. No cached price is accepted.
-        $this->priceRefresher->ensureCurrentPrices(array_merge(
-            $appraisedTypeIds,
-            $compressedGasReferenceIds,
-            $mineralIds->all()
-        ));
+        $this->priceRefresher->ensureCurrentPrices(
+            array_merge($appraisedTypeIds, $compressedGasReferenceIds, $mineralIds->all()),
+            $priceDepths
+        );
 
         foreach ($parsedItems as $item) {
             $type = $types->get(mb_strtolower($item['name']));
@@ -169,7 +217,7 @@ final class AppraisalCalculator
             // between compressed and uncompressed inventory submissions.
             if ($isGas) {
                 $depth = max(1, (int) $gasPricingSettings->get('gas_buy_depth', 50000));
-                $marketPrice = $this->snapshotJitaPrice((int) $compressedGasType->type_id, $regionId);
+                $marketPrice = $this->snapshotJitaPrice((int) $compressedGasType->type_id, $regionId, $depth);
                 if ($marketPrice === null) {
                     $unpricedTypes[] = $item['name'] . ' (no stored Jita buy-price snapshot for its compressed gas reference)';
                     $unpricedItemReasons[$item['name']] = 'No stored compressed-gas Jita buy-price snapshot is available yet.';
@@ -199,7 +247,7 @@ final class AppraisalCalculator
                 // from its stored Jita buy-price snapshot, preserving its individual rate.
                 $typeId = (int) $type->type_id;
                 $depth = max(1, (int) $icePricingSettings->get('ice_buy_depth_' . $typeId, 1000));
-                $marketPrice = $this->snapshotJitaPrice($typeId, $regionId);
+                $marketPrice = $this->snapshotJitaPrice($typeId, $regionId, $depth);
 
                 if ($marketPrice === null) {
                     $unpricedTypes[] = $item['name']
@@ -227,7 +275,7 @@ final class AppraisalCalculator
                     'ice_buy_depth_' . $typeId,
                     1000
                 ));
-                $marketPrice = $this->snapshotJitaPrice($typeId, $regionId);
+                $marketPrice = $this->snapshotJitaPrice($typeId, $regionId, $depth);
 
                 if ($marketPrice === null) {
                     $unpricedTypes[] = $item['name']
@@ -311,7 +359,7 @@ final class AppraisalCalculator
                         $buyPercent = (float) $mineralPricingSettings->get('mineral_buy_percent_' . $mineralId, 87);
                     }
 
-                    $mineralPrice = $this->snapshotJitaPrice($mineralId, $regionId);
+                    $mineralPrice = $this->snapshotJitaPrice($mineralId, $regionId, $depth);
                     if ($mineralPrice === null) {
                         $unpricedTypes[] = $mineral->type_name . ' (refined output for ' . $item['name'] . ': no stored Jita buy-price snapshot)';
                         $unpricedItemReasons[$item['name']] = 'Missing Jita price for refined output ' . $mineral->type_name . '.';
@@ -345,8 +393,18 @@ final class AppraisalCalculator
                 $price = (object) ['source' => 'database-snapshot-refined-outputs', 'observed_at' => collect($refinedMineralDetails)->pluck('observed_at')->filter()->max()];
                 $lineValue = $refinedLineValue;
             } else {
+                // Direct minerals use their own configured depth; other direct-market
+                // items use the best visible buy order unless they have a category rule.
+                $isDirectMineralForPricing = mb_strtolower((string) ($type->category_name ?? '')) === 'material'
+                    && mb_strtolower((string) ($type->group_name ?? '')) === 'mineral';
+                $directDepth = $isDirectMineralForPricing
+                    ? max(1, (int) $mineralPricingSettings->get(
+                        'mineral_buy_depth_' . (int) $type->type_id,
+                        $defaultMineralDepths[$type->type_name] ?? 50000
+                    ))
+                    : 1;
                 // Percentage-based buyback offers are always based on Jita Buy.
-                $marketPrice = $this->snapshotJitaPrice((int) $type->type_id, $regionId);
+                $marketPrice = $this->snapshotJitaPrice((int) $type->type_id, $regionId, $directDepth);
                 $unitPrice = $marketPrice['price'] ?? null;
                 $price = $marketPrice
                     ? (object) ['source' => 'database-snapshot-jita-buy', 'observed_at' => $marketPrice['observed_at']]
@@ -489,8 +547,8 @@ final class AppraisalCalculator
         ];
     }
 
-    /** Read the latest usable value from the compact current-price table. */
-    private function snapshotJitaPrice(int $typeId, string $regionId): ?array
+    /** Read the latest usable value for this exact configured Jita buy depth. */
+    private function snapshotJitaPrice(int $typeId, string $regionId, int $depth = 1): ?array
     {
         // Buyback valuation must never read Jita Sell columns.
         $column = 'buy_price';
@@ -499,6 +557,7 @@ final class AppraisalCalculator
         $snapshot = DB::table('market_price_current')
             ->where('type_id', $typeId)
             ->where('region_id', $regionId)
+            ->where('source', 'esi-jita-4-4-depth-' . max(1, $depth))
             ->whereNotNull($snapshotIdColumn)
             ->whereNotNull($column)
             ->where($column, '>', 0)
