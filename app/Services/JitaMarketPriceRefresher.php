@@ -8,7 +8,7 @@ use Throwable;
 
 final class JitaMarketPriceRefresher
 {
-    public function ensureCurrentPrices(array $typeIds): void
+    public function ensureCurrentPrices(array $typeIds, array $depthsByType = []): void
     {
         $typeIds = $this->normalizeTypeIds($typeIds);
         if (!$typeIds) {
@@ -28,7 +28,7 @@ final class JitaMarketPriceRefresher
         // Appraisals must never rely on a previously cached market price.
         // Fetch a fresh Jita IV - Moon 4 order book for every required type
         // before the calculator reads the current-price table.
-        $result = $this->refreshTypes($typeIds);
+        $result = $this->refreshTypes($typeIds, $depthsByType);
         if ($result['saved'] !== count($typeIds) || $result['failed'] > 0) {
             throw new \RuntimeException(
                 'Could not refresh current Jita market prices for every appraisal item. '
@@ -39,7 +39,7 @@ final class JitaMarketPriceRefresher
     }
 
     /** @return array{saved:int,failed:int} */
-    public function refreshTypes(array $typeIds): array
+    public function refreshTypes(array $typeIds, array $depthsByType = []): array
     {
         $typeIds = $this->normalizeTypeIds($typeIds);
         $saved = 0;
@@ -49,29 +49,32 @@ final class JitaMarketPriceRefresher
             try {
                 $orders = $this->fetchTypeOrders($typeId);
                 if ($orders) {
-                    $buy = null;
+                    $depth = max(1, (int) ($depthsByType[$typeId] ?? 1));
+                    $buyOrders = array_values(array_filter($orders, fn (array $order) => $order['is_buy_order']));
                     $sell = null;
                     foreach ($orders as $order) {
-                        if ($order['is_buy_order']) {
-                            $buy = $buy === null ? $order['price'] : max($buy, $order['price']);
-                        } else {
+                        if (!$order['is_buy_order']) {
                             $sell = $sell === null ? $order['price'] : min($sell, $order['price']);
                         }
                     }
+                    // Protect the buyback from thin, inflated top-of-book bids:
+                    // count actual remaining buy volume from highest price downward
+                    // and use the price of the order containing the depth-th unit.
+                    $buy = self::buyPriceAtDepth($buyOrders, $depth);
 
                     $now = now();
                     app(MarketPriceSnapshotWriter::class)->store([[
                         'type_id' => $typeId,
                         'region_id' => (string) config('buyback.region_id', '10000002'),
-                        'source' => 'esi-jita-4-4',
+                        'source' => 'esi-jita-4-4-depth-' . $depth,
                         'buy_price' => $buy,
                         'sell_price' => $sell,
                         'observed_at' => $now,
                         'created_at' => $now,
                         'updated_at' => $now,
                     ]]);
-                    // An appraisal requires a fresh Jita Buy value. A sell-only
-                    // order book must not count as a successful price refresh.
+                    // Do not fall back to a shallower price if the requested depth
+                    // is not covered by live Jita buy orders.
                     if ($buy !== null && $buy > 0) {
                         $saved++;
                     }
@@ -115,12 +118,41 @@ final class JitaMarketPriceRefresher
                 $orders[] = [
                     'is_buy_order' => (bool) ($order['is_buy_order'] ?? false),
                     'price' => $price,
+                    'volume_remain' => $volume,
                 ];
             }
             usleep(100000);
         }
 
         return $orders;
+    }
+
+    /**
+     * Return the marginal buy-order price covering the requested unit depth.
+     * Orders are consumed from highest price to lowest; no averaging is used.
+     *
+     * @param array<int, array{price:float, volume_remain:int}> $buyOrders
+     */
+    public static function buyPriceAtDepth(array $buyOrders, int $depth): ?float
+    {
+        $remaining = max(1, $depth);
+        usort($buyOrders, fn (array $a, array $b) => $b['price'] <=> $a['price']);
+
+        foreach ($buyOrders as $order) {
+            $volume = max(0, (int) ($order['volume_remain'] ?? 0));
+            $price = (float) ($order['price'] ?? 0);
+            if ($volume < 1 || $price <= 0) {
+                continue;
+            }
+
+            if ($volume >= $remaining) {
+                return $price;
+            }
+
+            $remaining -= $volume;
+        }
+
+        return null;
     }
 
     /** @return array<int, int> */
