@@ -2,26 +2,23 @@
     $siteCharacter = auth()->check() ? auth()->user()->characters()->orderByDesc('last_authenticated_at')->first() : null;
 @endphp
 
-<div class="slyce-buying-banner" role="status" aria-label="Buying PI and exploration gear in all SLYCE systems">
-    <div class="slyce-buying-banner-track">
-        <span>BUYING PI AND EXPLORATION GEAR IN SLYCE SPACE — ALL SYSTEMS</span>
-        <span aria-hidden="true">BUYING PI AND EXPLORATION GEAR IN SLYCE SPACE — ALL SYSTEMS</span>
-    </div>
-</div>
+@php
+    $siteBanners = \\Illuminate\\Support\\Facades\\DB::table('site_banners')
+        ->where('live', 1)
+        ->orderBy('id')
+        ->get();
+    $bannerClasses = [1 => ['slyce-buying-banner', 'slyce-buying-banner-track'], 2 => ['acceptance-banner', 'acceptance-banner-track'], 3 => ['evaluation-banner', 'evaluation-banner-track']];
+@endphp
 
-<div class="acceptance-banner" role="status" aria-label="Current accepted items">
-    <div class="acceptance-banner-track">
-        <span>NOW ACCEPTING: Compressed Asteriod Ore / PI / Compressed Ice / Uncompressed Gas from any BRANCH system. Other items are a work in progress.</span>
-        <span aria-hidden="true">NOW ACCEPTING: Compressed Asteriod Ore / PI / Compressed Ice / Uncompressed Gas from any BRANCH system. Other items are a work in progress.</span>
+@foreach($siteBanners as $siteBanner)
+    @php($bannerClass = $bannerClasses[$siteBanner->id] ?? $bannerClasses[2])
+    <div class="{{ $bannerClass[0] }}" role="status" aria-label="Site announcement">
+        <div class="{{ $bannerClass[1] }}">
+            <span>{{ $siteBanner->message }}</span>
+            <span aria-hidden="true">{{ $siteBanner->message }}</span>
+        </div>
     </div>
-</div>
-
-<div class="evaluation-banner" role="status" aria-label="Evaluation mode notice">
-    <div class="evaluation-banner-track">
-        <span>EVALUATION MODE: SOME APPRAISALS MAY BE INCORRECT — WE WILL EMAIL YOU IF YOURS IS INCORRECT. SORRY FOR THE INCONVENIENCE.</span>
-        <span aria-hidden="true">EVALUATION MODE: SOME APPRAISALS MAY BE INCORRECT — WE WILL EMAIL YOU IF YOURS IS INCORRECT. SORRY FOR THE INCONVENIENCE.</span>
-    </div>
-</div>
+@endforeach
 
 <header class="site-header">
     <a class="site-brand" href="{{ auth()->check() ? route('dashboard') : route('home') }}">
