@@ -236,18 +236,7 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 </section>
 @endif
 @if($admin)
-<section class="tab-panel" id="tab-marketbaiters" role="tabpanel" hidden>
-<section class="panel">
-<h2>Prepare a 10,000-unit ore manifest</h2>
-<p class="muted" style="line-height:1.7">Create a copy-ready list containing 10,000 units of every published asteroid ore type in the imported SDE, including compressed variants.</p>
-<button type="button" id="copy-compressed-ore">Copy 10,000 of every ore</button>
-<span id="compressed-ore-copy-status" class="muted" aria-live="polite" style="margin-left:10px"></span>
-<textarea id="compressed-ore-manifest" readonly style="margin-top:12px;min-height:180px">@foreach($oreTypes as $ore)
-@if(!\App\Services\Eve\ExcludedMissionOre::isExcluded($ore->type_name, (int) $ore->type_id))
-{{ $ore->type_name }}&#9;10000
-@endif
-@endforeach</textarea>
-</section>
+<section class="tab-panel" id="tab-comparison" role="tabpanel" hidden>
 <section class="panel">
 <h2>Compare Holo with EveBuyback</h2>
 <p><a href="https://evebb.eu/" target="_blank" rel="noopener">Open Holo's Buyback in a new tab ↗</a></p>
@@ -261,6 +250,20 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 <div id="appraisal-compare-results" style="display:none;margin-top:16px"></div>
 <input type="hidden" id="dashboard-csrf" value="{{ csrf_token() }}">
 </section>
+</section>
+<section class="tab-panel" id="tab-marketbaiters" role="tabpanel" hidden>
+<section class="panel">
+<h2>Prepare a 10,000-unit ore manifest</h2>
+<p class="muted" style="line-height:1.7">Create a copy-ready list containing 10,000 units of every published asteroid ore type in the imported SDE, including compressed variants.</p>
+<button type="button" id="copy-compressed-ore">Copy 10,000 of every ore</button>
+<span id="compressed-ore-copy-status" class="muted" aria-live="polite" style="margin-left:10px"></span>
+<textarea id="compressed-ore-manifest" readonly style="margin-top:12px;min-height:180px">@foreach($oreTypes as $ore)
+@if(!\App\Services\Eve\ExcludedMissionOre::isExcluded($ore->type_name, (int) $ore->type_id))
+{{ $ore->type_name }}&#9;10000
+@endif
+@endforeach</textarea>
+</section>
+
 </section>
 @endif
 
