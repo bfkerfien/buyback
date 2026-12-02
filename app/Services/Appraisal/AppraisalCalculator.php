@@ -76,11 +76,6 @@ final class AppraisalCalculator
 
         // Current-price lookup depth identifies the matching row already stored in market_price_current.
         // Appraisals never trigger a market refresh; the scheduled price refresher owns that job.
-        $defaultMineralDepths = [
-            'Tritanium' => 150000000, 'Pyerite' => 30000000, 'Mexallon' => 3000000,
-            'Isogen' => 2000000, 'Nocxium' => 1000000, 'Zydrine' => 500000,
-            'Megacyte' => 500000, 'Morphite' => 45000,
-        ];
         $iceProductNames = [
             'heavy water', 'liquid ozone', 'strontium clathrates',
             'nitrogen isotopes', 'oxygen isotopes', 'hydrogen isotopes', 'helium isotopes',
