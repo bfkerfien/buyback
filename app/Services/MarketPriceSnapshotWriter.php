@@ -1,8 +1,8 @@
 <?php
 
-namespace App\\Services;
+namespace App\Services;
 
-use Illuminate\\Support\\Facades\\DB;
+use Illuminate\Support\Facades\DB;
 
 final class MarketPriceSnapshotWriter
 {
@@ -19,7 +19,7 @@ final class MarketPriceSnapshotWriter
             DB::transaction(function () use ($chunk): void {
                 DB::table('market_price_snapshots')->insert($chunk);
 
-                $groups = collect($chunk)->groupBy(fn (array $row) => $row['region_id'] . "\\0" . $row['source']);
+                $groups = collect($chunk)->groupBy(fn (array $row) => $row['region_id'] . "\0" . $row['source']);
                 foreach ($groups as $group) {
                     $first = $group->first();
                     $typeIds = $group->pluck('type_id')->unique()->values()->all();
