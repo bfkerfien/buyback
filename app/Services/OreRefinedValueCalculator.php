@@ -23,10 +23,14 @@ final class OreRefinedValueCalculator
             return ['calculated' => 0, 'missing' => 0];
         }
 
-        $types = DB::table('eve_item_types')
-            ->whereIn('type_id', $oreTypeIds)
-            ->where('published', true)
-            ->get(['type_id', 'type_name', 'portion_size', 'category_id']);
+        $types = DB::table('eve_item_types as t')
+            ->join('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
+            ->whereIn('t.type_id', $oreTypeIds)
+            ->where('t.published', true)
+            ->get([
+                't.type_id', 't.type_name', 't.portion_size',
+                'g.category_id',
+            ]);
 
         $baseNames = $types->filter(fn ($type) => str_starts_with(mb_strtolower($type->type_name), 'compressed '))
             ->map(fn ($type) => trim(mb_substr($type->type_name, mb_strlen('Compressed '))))
