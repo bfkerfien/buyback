@@ -1,8 +1,9 @@
 FROM composer:2 AS vendor
 WORKDIR /app
-COPY . .
+COPY composer.json composer.lock ./
 RUN git config --global http.version HTTP/1.1 \
-    && composer install --no-dev --no-interaction --prefer-source --no-progress --no-scripts --optimize-autoloader
+    && composer install --no-dev --no-interaction --prefer-dist --no-progress --no-scripts --optimize-autoloader
+COPY . .
 RUN composer dump-autoload --no-dev --classmap-authoritative --no-scripts
 
 FROM php:8.3-fpm-alpine

@@ -11,3 +11,5 @@ storage/framework/views/*
 tests
 
 /data
+/vendor
+/node_modules
