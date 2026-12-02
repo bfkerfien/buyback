@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Services\MarketPriceCurrentWriter;
 use App\Services\JitaMarketPriceRefresher;
+use App\Services\OreRefinedValueCalculator;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
