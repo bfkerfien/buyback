@@ -3,13 +3,21 @@
 ## Current functionality
 
 - Paste EVE inventory data in tab-separated, CSV, plain item-name, or quantity-prefix/suffix formats.
-- Duplicate item lines are merged.
-- Item names resolve against the local `eve_item_types` table.
-- Appraisal uses the newest stored Jita-region market observation for each item.
-- Buy-side prices are the default; set `BUYBACK_PRICE_SIDE=sell` to use sell-side observations.
-- The payout defaults to 90% of gross market value; configure `BUYBACK_PAYOUT_PERCENT`.
+- Duplicate item lines are merged and item names resolve against the local `eve_item_types` table.
+- The appraisal engine reads current prices from `market_price_current`; it does not call ESI or calculate ore refining.
+- Ore and ice appraisal prices come from the distinct `worker-ore-refined-value` source, published by `worker_ore`.
+- Other market-priced items use their current Jita buy observation.
+- The item's payout percentage comes exclusively from `appraisal_payout_rules`.
+- Shipping is deducted at 350 ISK per m³ after applying the payout percentage, then multiplied by the appraised quantity.
 - Quotes persist item quantities, unit prices, line values, price source timestamps, and calculation settings.
 - Shareable quote route: `/q/{token}`.
+
+## Worker ownership
+
+- `worker_general`: general appraised market items only; it excludes all IDs assigned to `worker_pi` and `worker_ore`.
+- `worker_pi`: PI schematic inputs and outputs, refreshed every 10 minutes.
+- `worker_ore`: asteroid ore, moon ore, ice, compressed variants, standard minerals, ice-refining outputs, and every SDE reprocessing output needed by those recipes. It refreshes Jita buy prices and calculates refined values using a 90.628% maximum-yield profile every 20 minutes.
+- Worker-produced ore values are stored separately from actual ESI prices, so a calculated value never overwrites an ore's direct Jita buy price.
 
 ## Import EVE Static Data
 
