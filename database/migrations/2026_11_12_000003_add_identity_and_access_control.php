@@ -30,7 +30,7 @@ return new class extends Migration {
         Schema::table('appraisal_quotes', function (Blueprint $table) {
             $table->foreignId('created_by')->nullable()->after('eve_character_id')->constrained('users')->nullOnDelete();
         });
-// Financier requests were removed from the product. Do not recreate or alter
+        // Financier requests were removed from the product. Do not recreate or alter
         // their retired table as part of a fresh Buyback installation.
         Schema::create('audit_logs', function (Blueprint $table) {
             $table->id();
@@ -48,7 +48,7 @@ return new class extends Migration {
     public function down(): void
     {
         Schema::dropIfExists('audit_logs');
-Schema::table('appraisal_quotes', function (Blueprint $table) {
+        Schema::table('appraisal_quotes', function (Blueprint $table) {
             $table->dropConstrainedForeignId('created_by');
         });
 
