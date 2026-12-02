@@ -11,7 +11,7 @@ use Throwable;
 
 class RefreshJitaPrices extends Command
 {
-    protected $signature = 'buyback:refresh-jita-prices {type_ids?* : Optional EVE type IDs when refreshing selected items} {--all : Refresh every item with orders at Jita IV - Moon 4} {--pi : Refresh enabled item types in worker_pi} {--fast : Refresh compressed asteroid ores, compressed ice, selected ice products, eight minerals, and all PI recipe items} {--ships : Refresh all published ship hulls} {--worker-one : Refresh enabled item types in worker_general}';
+    protected $signature = 'buyback:refresh-jita-prices {type_ids?* : Optional EVE type IDs when refreshing selected items} {--all : Refresh every item with orders at Jita IV - Moon 4} {--worker-pi : Refresh enabled item types in worker_pi} {--fast : Refresh compressed asteroid ores, compressed ice, selected ice products, eight minerals, and all PI recipe items} {--ships : Refresh all published ship hulls} {--worker-general : Refresh enabled item types in worker_general}';
     protected $description = 'Fetch Jita IV - Moon 4 market order depth and prices from EVE ESI.';
 
     public function handle(JitaMarketPriceRefresher $refresher): int
@@ -23,7 +23,7 @@ class RefreshJitaPrices extends Command
 
         $typeIds = array_values(array_unique(array_filter(array_map('intval', $this->argument('type_ids')), fn (int $id) => $id > 0)));
 
-        $modeCount = (int) $this->option('all') + (int) $this->option('pi') + (int) $this->option('fast') + (int) $this->option('ships') + (int) $this->option('worker-one');
+        $modeCount = (int) $this->option('all') + (int) $this->option('worker-pi') + (int) $this->option('fast') + (int) $this->option('ships') + (int) $this->option('worker-general');
         if ($modeCount > 1 || ($typeIds && $modeCount > 0)) {
             $this->error('Choose one refresh mode or provide explicit type IDs.');
             return self::FAILURE;
@@ -34,15 +34,15 @@ class RefreshJitaPrices extends Command
             return $this->refreshTypeIds($baseTypeIds, '15-minute appraisal and core market set', $refresher);
         }
 
-        if ($this->option('worker-one')) {
+        if ($this->option('worker-general')) {
             if ($typeIds) {
-                $this->error('Use --worker-one by itself, without explicit type IDs.');
+                $this->error('Use --worker-general by itself, without explicit type IDs.');
                 return self::FAILURE;
             }
 
             return $this->refreshTypeIds(
                 $this->workerOneRefreshTypeIds(),
-                '20-minute non-PI market watchlist',
+                'worker_general 20-minute market watchlist',
                 $refresher
             );
         }
@@ -56,9 +56,9 @@ class RefreshJitaPrices extends Command
                 ->pluck('t.type_id')->map(fn ($id) => (int) $id)->all();
             return $this->refreshTypeIds($shipIds, '2-hour ship hull set', $refresher);
         }
-        if ($this->option('pi')) {
+        if ($this->option('worker-pi')) {
             if ($this->option('all') || $typeIds) {
-                $this->error('Use --pi by itself, without --all or explicit type IDs.');
+                $this->error('Use --worker-pi by itself, without --all or explicit type IDs.');
                 return self::FAILURE;
             }
             $typeIds = DB::table('worker_pi')
@@ -89,7 +89,7 @@ class RefreshJitaPrices extends Command
     }
 
     /**
-     * Worker 1 reads only the dedicated general list. Newly appraised items
+     * worker_general reads only its dedicated table. Newly appraised items
      * are copied into that list unless they belong to the PI or ore workers.
      *
      * @return array<int, int>
