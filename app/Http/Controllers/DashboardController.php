@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
 use App\Services\Eve\CharacterContracts;
 use Illuminate\View\View;
 
@@ -117,7 +118,7 @@ class DashboardController extends Controller
             'open_jobs' => DB::table('runner_jobs')->where('status', 'open')->count(),
             'users' => DB::table('users')->count(),
         ] : [];
-        $headerMessages = $admin && $activeTab === 'tab-admin'
+        $headerMessages = $admin && $activeTab === 'tab-admin' && Schema::hasTable('header_messages')
             ? DB::table('header_messages')->orderBy('id')->get()
             : collect();
         $priceRefreshStatus = $loadAdminQueue

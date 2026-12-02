@@ -106,6 +106,9 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 <section class="panel">
 <h2>Three scrolling header lines</h2>
 <p class="muted">Edit the text and Live setting for each existing line. Live = 1 displays the line; Live = 0 hides it. The current layout, colors, and scrolling behavior stay unchanged.</p>
+@if($headerMessages->isEmpty())
+<p class="muted">The scrolling-header table has not been created yet. Run the Buyback deployment so the pending database migration can create it; the original banners remain visible until then.</p>
+@endif
 @foreach($headerMessages as $headerMessage)
 <form method="post" action="{{ route('admin.header-messages.update', $headerMessage->id) }}" style="padding:14px 0;border-top:1px solid #294a56">
 @csrf
