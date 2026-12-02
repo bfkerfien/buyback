@@ -51,8 +51,8 @@ fi
 printf '\nApplying database migrations before starting application traffic...\n'
 docker compose run --rm --no-deps app php artisan migrate --force
 
-printf '\nStarting application, web server, and queue worker...\n'
-docker compose up -d --wait
+printf '\nStarting application, web server, and all three queue workers...\n'
+docker compose up -d --wait --scale worker=3
 
 printf '\nCaching production configuration and views...\n'
 docker compose exec -T app php artisan config:cache
