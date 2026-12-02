@@ -40,7 +40,7 @@ cd /opt/buyback
 bash deploy.sh
 \`\`\`
 
-The script validates required production settings, checks the Traefik network, builds the PHP-FPM and Nginx images, starts MariaDB and Redis, generates an APP_KEY if missing, starts the services, applies migrations, and caches Laravel config and views. It does not delete volumes or reset the database.
+The script validates required production settings, checks the Traefik network, builds the PHP-FPM and Nginx images, starts MariaDB and Redis, generates an APP_KEY if missing, starts the services with **three queue-worker replicas** plus the dedicated scheduler, applies migrations, and caches Laravel config and views. It does not delete volumes or reset the database. Verify all three worker containers with `docker compose ps`.
 
 ## Discord notifications for My Eve Online contracts
 
