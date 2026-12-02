@@ -49,7 +49,7 @@ class RepairEveCatalog extends Command
         $schematicsFile = $directory . '/planetSchematics.jsonl';
         if (is_file($schematicsFile) && is_readable($schematicsFile)) {
             $this->info('Importing planetary-industry schematics...');
-            $exit = Artisan::call('buyback:import-planet-schematics', ['file' => $schematicsFile]);
+            $exit = Artisan::call('buyback:import-planet-schematics', ['schematics' => $schematicsFile]);
             $this->output->write(Artisan::output());
             if ($exit !== self::SUCCESS) {
                 $this->error('The planetary schematic import failed.');
@@ -57,6 +57,14 @@ class RepairEveCatalog extends Command
             }
         } else {
             $this->warn('planetSchematics.jsonl was not found; PI profitability recipes have not been imported yet.');
+        }
+
+        $this->info('Synchronizing dedicated worker item lists...');
+        $exit = Artisan::call('buyback:sync-worker-type-lists');
+        $this->output->write(Artisan::output());
+        if ($exit !== self::SUCCESS) {
+            $this->error('Worker item-list synchronization failed.');
+            return self::FAILURE;
         }
 
         $typeCount = DB::table('eve_item_types')->where('published', true)->count();

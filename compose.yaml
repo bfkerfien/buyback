@@ -58,13 +58,13 @@ services:
     networks:
       - internal
 
-  pi-price-checker:
+  worker_pi:
     build:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
     env_file: .env
-    command: ["sh", "/var/www/html/docker/pi-price-checker.sh"]
+    command: ["sh", "/var/www/html/docker/worker_pi.sh"]
     depends_on:
       db:
         condition: service_healthy
@@ -75,13 +75,30 @@ services:
     networks:
       - internal
 
-  market-price-checker:
+  worker_general:
     build:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
     env_file: .env
-    command: ["sh", "/var/www/html/docker/worker-one-price-checker.sh"]
+    command: ["sh", "/var/www/html/docker/worker_general.sh"]
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+    volumes:
+      - buyback-storage:/var/www/html/storage
+    networks:
+      - internal
+
+  worker_ore:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    command: ["sh", "/var/www/html/docker/worker_ore.sh"]
     depends_on:
       db:
         condition: service_healthy

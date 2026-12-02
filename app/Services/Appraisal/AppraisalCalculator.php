@@ -25,39 +25,10 @@ final class AppraisalCalculator
         $types = DB::table('eve_item_types as t')
             ->leftJoin('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
             ->where('t.published', true)->whereIn('t.type_name', $names)
-            ->get(['t.type_id','t.type_name','t.group_id','t.portion_size','g.category_id','g.category_name','g.group_name'])
+            ->get(['t.type_id','t.type_name','t.group_id','t.portion_size','t.volume','g.category_id','g.category_name','g.group_name'])
             ->keyBy(fn ($type) => mb_strtolower($type->type_name));
 
-        // Compressed ore is always valued from the mineral output of its
-        // corresponding uncompressed ore, never from the compressed ore market price.
-        // Keep the compressed type's SDE portion_size (for example, 100 units
-        // per refining batch) but use the base ore's mineral recipe and yields.
-        $compressedBaseNames = $types->filter(fn ($type) =>
-            str_starts_with(mb_strtolower($type->type_name), 'compressed ')
-        )->map(fn ($type) => trim(mb_substr($type->type_name, mb_strlen('Compressed '))))->unique()->values();
-        $baseOreTypes = $compressedBaseNames->isEmpty() ? collect() : DB::table('eve_item_types as t')
-            ->leftJoin('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
-            ->where('t.published', true)
-            ->whereIn('t.type_name', $compressedBaseNames)
-            ->get(['t.type_id', 't.type_name', 't.portion_size', 'g.category_id', 'g.category_name', 'g.group_name'])
-            ->keyBy(fn ($type) => mb_strtolower($type->type_name));
-        $oreRecipeTypeIds = $types->mapWithKeys(function ($type) use ($baseOreTypes) {
-            $baseName = str_starts_with(mb_strtolower($type->type_name), 'compressed ')
-                ? trim(mb_substr($type->type_name, mb_strlen('Compressed ')))
-                : null;
-            $baseType = $baseName !== null ? $baseOreTypes->get(mb_strtolower($baseName)) : null;
-            return [(int) $type->type_id => (int) ($baseType?->type_id ?? (str_starts_with(mb_strtolower($type->type_name), 'compressed ') ? 0 : $type->type_id))];
-        });
-        $oreMaterials = DB::table('eve_type_materials')
-            ->whereIn('type_id', $oreRecipeTypeIds->values()->unique())
-            ->get(['type_id', 'material_type_id', 'quantity'])
-            ->groupBy('type_id');
-        $mineralIds = $oreMaterials->flatten(1)->pluck('material_type_id')->unique()->values();
-        $mineralTypes = $mineralIds->isEmpty() ? collect() : DB::table('eve_item_types')
-            ->whereIn('type_id', $mineralIds)->where('published', true)
-            ->get(['type_id', 'type_name', 'volume'])->keyBy('type_id');
-
-                $appraisalPayoutRules = DB::table('appraisal_payout_rules')->get()->keyBy('type_id');
+        $appraisalPayoutRules = DB::table('appraisal_payout_rules')->get()->keyBy('type_id');
         $marketOrderDepths = DB::table('market_order_depth')->pluck('buy_depth', 'type_id');
         $compressedGasTypes = DB::table('eve_item_types as t')
             ->join('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
@@ -76,11 +47,6 @@ final class AppraisalCalculator
 
         // Current-price lookup depth identifies the matching row already stored in market_price_current.
         // Appraisals never trigger a market refresh; the scheduled price refresher owns that job.
-        $iceProductNames = [
-            'heavy water', 'liquid ozone', 'strontium clathrates',
-            'nitrogen isotopes', 'oxygen isotopes', 'hydrogen isotopes', 'helium isotopes',
-        ];
-
         foreach ($parsedItems as $item) {
             $type = $types->get(mb_strtolower($item['name']));
             if (!$type) {
@@ -95,56 +61,39 @@ final class AppraisalCalculator
 
             $pricingType = $type;
             $pricingQuantity = (int) $item['quantity'];
-            if (str_starts_with(mb_strtolower($type->type_name), 'compressed ')
-                && (int) $oreRecipeTypeIds->get((int) $type->type_id, 0) === 0) {
-                $unresolvedTypes[] = $item['name'] . ' (matching uncompressed base item is missing from the SDE)';
-                continue;
-            }
             $valuationMode = 'market';
             $outputQuantity = null;
             $conversionRatio = null;
-            $refinedLineValue = null;
+            $outputName = null;
             $refinedMineralDetails = [];
-            $customRateSource = null;
-            $isIce = in_array(mb_strtolower((string) ($type->group_name ?? '')), ['ice', 'compressed ice'], true);
-            $baseTypeName = str_starts_with(mb_strtolower($type->type_name), 'compressed ')
-                ? trim(mb_substr($type->type_name, mb_strlen('Compressed ')))
-                : $type->type_name;
+            $oreJitaBuyPrice = null;
+            $effectiveRatePercent = null;
+
             $compressedGasName = str_starts_with(mb_strtolower($type->type_name), 'compressed ')
                 ? $type->type_name
                 : 'Compressed ' . $type->type_name;
             $compressedGasType = $compressedGasTypes->get(mb_strtolower($compressedGasName));
             $isGas = $compressedGasType !== null;
-            $isIceProduct = in_array(mb_strtolower($type->type_name), [
-                'nitrogen isotopes',
-                'heavy water',
-                'strontium clathrates',
-                'liquid ozone',
-            ], true);
 
-            // Regional/faction ice is identified by its SDE reprocessing recipe
-            // containing one of the four faction isotope products. Both the base
-            // ore and its enriched/IV-Grade variant then use the same refined-output
-            // valuation path as asteroid and moon ore. Standard ice without an
-            // isotope output (Glare Crust, Dark Glitter, Gelidus, Krystallos)
-            // retains its individually configured direct-market valuation.
-            $iceRecipeTypeId = (int) $oreRecipeTypeIds->get((int) $type->type_id, (int) $type->type_id);
-            $iceRecipe = $oreMaterials->get($iceRecipeTypeId, collect());
-            $factionIsotopeNames = [
-                'helium isotopes',
-                'hydrogen isotopes',
-                'nitrogen isotopes',
-                'oxygen isotopes',
-            ];
-            $hasFactionIsotopeOutput = $isIce && $iceRecipe->contains(function ($material) use ($mineralTypes, $factionIsotopeNames) {
-                $output = $mineralTypes->get((int) $material->material_type_id);
-                return $output && in_array(mb_strtolower($output->type_name), $factionIsotopeNames, true);
-            });
+            // Ore and ice refining valuation belongs exclusively to worker_ore.
+            // The appraisal engine reads its published per-unit result and never
+            // loads SDE recipes, calculates yields, or prices refined outputs.
+            if ((int) $type->category_id === 25) {
+                $marketPrice = $this->currentWorkerOrePrice((int) $type->type_id, $regionId);
+                if ($marketPrice === null) {
+                    $unpricedTypes[] = $item['name'] . ' (worker_ore has not published a complete refined value yet)';
+                    $unpricedItemReasons[$item['name']] = 'The worker_ore refined value is not available yet. Wait for worker_ore to refresh ore and mineral prices.';
+                    continue;
+                }
 
-            // Every gas type is valued against the current Jita buy price for its
-            // compressed counterpart. Only the configured payout percentage differs
-            // between compressed and uncompressed inventory submissions.
-            if ($isGas) {
+                $unitPrice = $marketPrice['price'];
+                $price = (object) [
+                    'source' => 'worker-ore-refined-value',
+                    'observed_at' => $marketPrice['observed_at'],
+                ];
+                $lineValue = round($unitPrice * $pricingQuantity, 2);
+                $valuationMode = 'worker_ore_refined';
+            } elseif ($isGas) {
                 $depth = max(1, (int) $marketOrderDepths->get((int) $compressedGasType->type_id, 2000));
                 $marketPrice = $this->currentJitaPrice((int) $compressedGasType->type_id, $regionId, $depth);
                 if ($marketPrice === null) {
@@ -152,6 +101,7 @@ final class AppraisalCalculator
                     $unpricedItemReasons[$item['name']] = 'No current compressed-gas Jita buy price is available yet.';
                     continue;
                 }
+
                 $unitPrice = $marketPrice['price'];
                 $price = (object) [
                     'source' => 'market-price-current-jita-buy-' . $depth . '-unit-depth',
@@ -159,157 +109,21 @@ final class AppraisalCalculator
                 ];
                 $lineValue = round($unitPrice * $pricingQuantity, 2);
                 $valuationMode = 'gas_market';
-            } elseif ($isIce && !$hasFactionIsotopeOutput) {
-                // Standard ice without faction isotope outputs is valued directly
-                // from its current Jita buy price; payout rate comes from the item rule.
-                $typeId = (int) $type->type_id;
-                $depth = max(1, (int) $marketOrderDepths->get($typeId, 2000));
-                $marketPrice = $this->currentJitaPrice($typeId, $regionId, $depth);
-
-                if ($marketPrice === null) {
-                    $unpricedTypes[] = $item['name']
-                        . ' (no current Jita buy price is available yet)';
-                    $unpricedItemReasons[$item['name']] = 'No current Jita buy price is available yet.';
-                    continue;
-                }
-
-                $unitPrice = $marketPrice['price'];
-                $price = (object) [
-                    'source' => 'market-price-current-jita-buy-' . $depth . '-unit-quantity',
-                    'observed_at' => $marketPrice['observed_at'],
-                ];
-                $lineValue = round($unitPrice * $pricingQuantity, 2);
-                $valuationMode = 'ice_market';
-            } elseif ($isIceProduct) {
-                // Refined ice outputs (isotopes, Heavy Water, Liquid Ozone and
-                // Strontium Clathrates) remain directly valued from their own
-                // Jita buy orders. Regional ice ores themselves are handled by
-                // the shared SDE reprocessing path below, like asteroid and moon ore.
-                $typeId = (int) $type->type_id;
-                $depth = max(1, (int) $marketOrderDepths->get($typeId, 2000));
-                $marketPrice = $this->currentJitaPrice($typeId, $regionId, $depth);
-
-                if ($marketPrice === null) {
-                    $unpricedTypes[] = $item['name']
-                        . ' (insufficient live Jita buy volume at configured '
-                        . number_format($depth) . '-unit quantity)';
-                    $unpricedItemReasons[$item['name']] = 'No current Jita buy price is available yet.';
-                    continue;
-                }
-
-                $unitPrice = $marketPrice['price'];
-                $price = (object) [
-                    'source' => 'market-price-current-jita-buy-' . $depth . '-unit-quantity',
-                    'observed_at' => $marketPrice['observed_at'],
-                ];
-                $lineValue = round($unitPrice * $pricingQuantity, 2);
-
-                $valuationMode = 'ice_product_market';
-            } elseif ((int) $type->category_id === 25) {
-                $recipeTypeId = (int) $oreRecipeTypeIds->get((int) $type->type_id, (int) $type->type_id);
-                $recipe = $oreMaterials->get($recipeTypeId, collect());
-                $portionSize = max(1, (int) ($type->portion_size ?? 1));
-                $refiningInputQuantity = $pricingQuantity;
-                $batches = intdiv($refiningInputQuantity, $portionSize);
-                if ($recipe->isEmpty() || $batches < 1) {
-                    $unresolvedTypes[] = $item['name'] . ' (missing SDE reprocessing recipe or incomplete batch quantity)';
-                    continue;
-                }
-
-                $refinedLineValue = 0.0;
-                foreach ($recipe as $material) {
-                    $mineral = $mineralTypes->get($material->material_type_id);
-                    if (!$mineral) {
-                        $unresolvedTypes[] = $item['name'] . ' (missing refined material type ID ' . $material->material_type_id . ')';
-                        continue 2;
-                    }
-                    $yieldedQuantity = (int) floor((int) $material->quantity * $batches * 0.90628);
-                    $mineralId = (int) $mineral->type_id;
-                    $defaultDepths = [
-                        'Tritanium' => 150000000, 'Pyerite' => 30000000, 'Mexallon' => 3000000,
-                        'Isogen' => 2000000, 'Nocxium' => 1000000, 'Zydrine' => 500000,
-                        'Megacyte' => 500000, 'Morphite' => 45000,
-                    ];
-                    // Ice refining outputs retain their own configured Jita price depth.
-                    // Their payout percentage is applied once from the submitted item's rule.
-                    $isIceRefiningProduct = in_array(mb_strtolower($mineral->type_name), [
-                        'heavy water',
-                        'liquid ozone',
-                        'strontium clathrates',
-                        'nitrogen isotopes',
-                        'oxygen isotopes',
-                        'hydrogen isotopes',
-                        'helium isotopes',
-                    ], true);
-
-                    if ($isIceRefiningProduct) {
-                        $depth = max(1, (int) $marketOrderDepths->get($mineralId, 2000));
-                    } else {
-                        $depth = max(1, (int) $marketOrderDepths->get($mineralId, 2000));
-                    }
-
-                    $mineralPrice = $this->currentJitaPrice($mineralId, $regionId, $depth);
-                    if ($mineralPrice === null) {
-                        $unpricedTypes[] = $mineral->type_name . ' (refined output for ' . $item['name'] . ': no current Jita buy price)';
-                        $unpricedItemReasons[$item['name']] = 'Missing Jita price for refined output ' . $mineral->type_name . '.';
-                        continue 2;
-                    }
-                    $grossMineralValue = round($yieldedQuantity * $mineralPrice['price'], 2);
-                    $mineralValue = $grossMineralValue;
-                    $mineralVolume = (float) ($mineral->volume ?? 0);
-                    $shippingVolume = $yieldedQuantity * $mineralVolume;
-                    $shippingCost = round($shippingVolume * 320, 2);
-                    $refinedLineValue += $mineralValue - $shippingCost;
-                    $refinedMineralDetails[] = [
-                        'type_id' => $mineralId,
-                        'name' => $mineral->type_name,
-                        'quantity' => $yieldedQuantity,
-                        'unit_price' => $mineralPrice['price'],
-                        'price_depth' => $depth,
-                        'observed_at' => $mineralPrice['observed_at'],
-                        'volume_m3' => $shippingVolume,
-                        'shipping_cost' => $shippingCost,
-                        'gross_value' => $grossMineralValue,
-                        'value' => $mineralValue - $shippingCost,
-                    ];
-                }
-                $refinedLineValue = round($refinedLineValue, 2);
-                $outputQuantity = count($refinedMineralDetails) === 1 ? (int) $refinedMineralDetails[0]['quantity'] : null;
-                $outputName = count($refinedMineralDetails) === 1 ? $refinedMineralDetails[0]['name'] : 'refined minerals';
-                $valuationMode = 'reprocessed';
-                $unitPrice = $refinedLineValue / $pricingQuantity;
-                $price = (object) ['source' => 'market-price-current-refined-outputs', 'observed_at' => collect($refinedMineralDetails)->pluck('observed_at')->filter()->max()];
-                $lineValue = $refinedLineValue;
             } else {
-                // Direct minerals use their own configured depth; other direct-market
-                // items use the best visible buy order unless they have a category rule.
-                $isDirectMineralForPricing = mb_strtolower((string) ($type->category_name ?? '')) === 'material'
-                    && mb_strtolower((string) ($type->group_name ?? '')) === 'mineral';
                 $directDepth = max(1, (int) $marketOrderDepths->get((int) $type->type_id, 2000));
-                // Percentage-based buyback offers are always based on Jita Buy.
                 $marketPrice = $this->currentJitaPrice((int) $type->type_id, $regionId, $directDepth);
                 $unitPrice = $marketPrice['price'] ?? null;
                 $price = $marketPrice
                     ? (object) ['source' => 'market-price-current-jita-buy', 'observed_at' => $marketPrice['observed_at']]
                     : null;
+
                 if ($unitPrice === null || $unitPrice <= 0 || !$price) {
                     $unpricedTypes[] = $item['name'] . ' (type ID ' . $type->type_id . ': no valid Jita price)';
                     $unpricedItemReasons[$item['name']] = 'No current Jita market price is available yet.';
                     continue;
                 }
-                $lineValue = round($unitPrice * $pricingQuantity, 2);
-            }
 
-            // Customer-facing equivalent rate is calculated only for asteroid ore:
-            // compare the actual mineral-based offer per submitted ore unit with
-            // the current best Jita buy order for that same ore type. This is display
-            // metadata only; it never changes the mineral valuation or payout.
-            $oreJitaBuyPrice = null;
-            $effectiveRatePercent = null;
-            if ((int) $type->category_id === 25 && !$isIce && $valuationMode === 'reprocessed') {
-                // Read the latest Jita buy price in market_price_current for display metadata.
-                $oreMarket = $this->currentJitaPrice((int) $type->type_id, $regionId);
-                $oreJitaBuyPrice = $oreMarket['price'] ?? null;
+                $lineValue = round($unitPrice * $pricingQuantity, 2);
             }
 
             // Every item type, including PI, gas, ice, minerals, ore and ships,
@@ -324,16 +138,15 @@ final class AppraisalCalculator
             $effectiveCategoryId = $pricingType->category_id;
             $effectiveCategoryName = $pricingType->category_name;
 
-            $payoutValue = round($lineValue * $rate / 100, 2);
-            if ($oreJitaBuyPrice !== null && $oreJitaBuyPrice > 0 && $pricingQuantity > 0) {
-                $effectiveRatePercent = round(($payoutValue / ($pricingQuantity * $oreJitaBuyPrice)) * 100, 4);
-            }
+            $grossPayout = $lineValue * $rate / 100;
+            $shippingCost = round(max(0, (float) ($type->volume ?? 0)) * $pricingQuantity * 350, 2);
+            $payoutValue = round(max(0, $grossPayout - $shippingCost), 2);
 
             $lines[] = [
                 'type_id' => (int) $type->type_id,
                 'type_name' => $type->type_name,
                 'quantity' => (int) $item['quantity'],
-                // Equivalent value per submitted unit, including reprocessing conversions.
+                // Unit market value published by the relevant worker.
                 'unit_price' => round($lineValue / (int) $item['quantity'], 4),
                 'line_value' => $lineValue,
                 'payout_percent' => $rate,
@@ -346,8 +159,8 @@ final class AppraisalCalculator
                 'source' => $price->source,
                 'observed_at' => $price->observed_at,
                 'valuation_mode' => $valuationMode,
-                'output_type_id' => $valuationMode === 'reprocessed' ? (int) $pricingType->type_id : null,
-                'output_name' => $valuationMode === 'reprocessed' ? $outputName : null,
+                'output_type_id' => null,
+                'output_name' => null,
                 'output_quantity' => $outputQuantity,
                 'conversion_ratio' => $conversionRatio,
                 'output_unit_price' => $unitPrice,
@@ -424,6 +237,28 @@ final class AppraisalCalculator
         ];
     }
 
+    /** Read the latest per-unit ore/ice value calculated and published by worker_ore. */
+    private function currentWorkerOrePrice(int $typeId, string $regionId): ?array
+    {
+        $row = DB::table('market_price_current')
+            ->where('type_id', $typeId)
+            ->where('region_id', $regionId)
+            ->where('source', 'worker-ore-refined-value')
+            ->whereNotNull('buy_price')
+            ->where('buy_price', '>', 0)
+            ->orderByDesc('buy_observed_at')
+            ->first(['buy_price', 'buy_observed_at']);
+
+        if (!$row) {
+            return null;
+        }
+
+        return [
+            'price' => (float) $row->buy_price,
+            'observed_at' => $row->buy_observed_at,
+        ];
+    }
+
     /** Read the current usable Jita buy price for this configured depth from market_price_current. */
     private function currentJitaPrice(int $typeId, string $regionId, int $depth = 1): ?array
     {
@@ -436,6 +271,10 @@ final class AppraisalCalculator
             ->where('source', 'esi-jita-4-4-depth-' . max(1, $depth))
             ->whereNotNull($column)
             ->where($column, '>', 0)
+            ->where(function ($query) {
+                $query->whereNull('buy_depth_null_count')
+                    ->orWhere('buy_depth_null_count', 0);
+            })
             ->orderByDesc($observedAtColumn)
             ->first([$column, $observedAtColumn]);
 

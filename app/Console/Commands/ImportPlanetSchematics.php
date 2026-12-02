@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -106,6 +107,13 @@ class ImportPlanetSchematics extends Command
                 DB::table('eve_planet_schematic_inputs')->insert($batch);
             }
         });
+
+        $syncExit = Artisan::call('buyback:sync-worker-type-lists');
+        $this->output->write(Artisan::output());
+        if ($syncExit !== self::SUCCESS) {
+            $this->error('PI schematic import succeeded, but worker item-list synchronization failed.');
+            return self::FAILURE;
+        }
 
         $this->info('Imported ' . count($schematics) . ' PI schematics and ' . count($inputs) . ' input mappings.');
         $this->comment("Skipped {$skipped} invalid or incomplete schematic rows.");
