@@ -174,7 +174,7 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 <tr>
 <td><form id="standard-mineral-{{ $mineral->type_id }}" method="post" action="{{ route('admin.mineral-pricing.store') }}">@csrf<input type="hidden" name="type_id" value="{{ $mineral->type_id }}">{{ $mineral->type_name }}</form></td>
 <td><input form="standard-mineral-{{ $mineral->type_id }}" aria-label="{{ $mineral->type_name }} buy percentage" name="buy_percent" type="number" min="0.01" max="200" step="0.01" value="{{ $appraisalPayoutRules->get($mineral->type_id)?->payout_percent ?? 87 }}" required style="max-width:130px;margin:0"></td>
-<td><input form="standard-mineral-{{ $mineral->type_id }}" aria-label="{{ $mineral->type_name }} Jita cumulative unit depth" name="price_depth" type="number" min="1" step="1" value="{{ $mineralPricingSettings->get($buyDepthKey, $standardMineralDepths[$mineral->type_name] ?? 50000) }}" required style="max-width:190px;margin:0"></td>
+<td><input form="standard-mineral-{{ $mineral->type_id }}" aria-label="{{ $mineral->type_name }} Jita cumulative unit depth" name="price_depth" type="number" min="1" step="1" value="{{ $mineralPricingSettings->get($mineral->type_id, 2000) }}" required style="max-width:190px;margin:0"></td>
 <td><button form="standard-mineral-{{ $mineral->type_id }}" type="submit">Submit</button></td>
 </tr>
 @endforeach
@@ -190,14 +190,14 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 <td><form id="moon-material-{{ $material->type_id }}" method="post" action="{{ route('admin.mineral-pricing.store') }}">@csrf<input type="hidden" name="type_id" value="{{ $material->type_id }}">{{ $material->type_name }}</form></td>
 <td>{{ $material->group_name }}</td>
 <td><input form="moon-material-{{ $material->type_id }}" aria-label="{{ $material->type_name }} buy percentage" name="buy_percent" type="number" min="0.01" max="100" step="0.01" value="{{ $appraisalPayoutRules->get($material->type_id)?->payout_percent ?? 87 }}" required style="max-width:130px;margin:0"></td>
-<td><input form="moon-material-{{ $material->type_id }}" aria-label="{{ $material->type_name }} Jita cumulative unit depth" name="price_depth" type="number" min="1" step="1" value="{{ $mineralPricingSettings->get($buyDepthKey, 50000) }}" required style="max-width:190px;margin:0"></td>
+<td><input form="moon-material-{{ $material->type_id }}" aria-label="{{ $material->type_name }} Jita cumulative unit depth" name="price_depth" type="number" min="1" step="1" value="{{ $mineralPricingSettings->get($material->type_id, 2000) }}" required style="max-width:190px;margin:0"></td>
 <td><button form="moon-material-{{ $material->type_id }}" type="submit">Submit</button></td>
 </tr>
 @empty<tr><td colspan="5">No moon-ore refining materials found. Confirm the CCP SDE moon-ore groups and reprocessing recipes are imported.</td></tr>@endforelse
 </tbody></table></div>
 </div></details>
 <details class="pricing-settings"><summary>Ice & Ice Products buyback settings</summary>
-<p class="muted">Every compressed ice type and each ice product gets its payout percentage from appraisal_payout_rules and its Jita buy quantity from the pricing settings. The quantity is cumulative buy-order volume used to select the marginal Jita buy price. Default: 1,000 units. Changes apply to subsequent appraisals.</p>
+<p class="muted">Every compressed ice type and each ice product gets its payout percentage from appraisal_payout_rules and its Jita buy quantity from the pricing settings. The quantity is cumulative buy-order volume used to select the marginal Jita buy price. Default: 2,000 units. Changes apply to subsequent appraisals.</p>
 @php($icePricingRows = $iceTypes->concat($iceProductTypes)->unique('type_id')->sortBy('type_name'))
 <div style="display:grid;gap:8px">
 @forelse($icePricingRows as $iceProduct)
@@ -223,7 +223,7 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 <input name="buy_percent" type="number" min="0.01" max="100" step="0.01" value="{{ $buyPercent }}" required style="margin:4px 0 0">
 </label>
 <label class="muted">Jita unit depth
-<input name="price_depth" aria-label="{{ $iceProduct->type_name }} Jita buy quantity in units" type="number" min="1" max="2000000000" step="1" value="{{ $icePricingSettings->get($depthKey, 1000) }}" required style="margin:4px 0 0">
+<input name="price_depth" aria-label="{{ $iceProduct->type_name }} Jita buy quantity in units" type="number" min="1" max="2000000000" step="1" value="{{ $icePricingSettings->get($iceProduct->type_id, 2000) }}" required style="margin:4px 0 0">
 </label>
 <div class="muted">Latest Jita buy<br><strong>{{ $priceSnapshot ? number_format((float) $priceSnapshot->buy_price, 2) . ' ISK' : 'No snapshot' }}</strong></div>
 <div class="muted">Effective buy price<br><strong>{{ $effectiveBuyPrice !== null ? number_format($effectiveBuyPrice, 2) . ' ISK' : '—' }}</strong></div>
