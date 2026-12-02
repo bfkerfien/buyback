@@ -69,9 +69,10 @@
         <nav class="site-nav site-admin-nav" aria-label="Administration navigation">
             <a href="{{ route('pi-planner.index') }}" @if(request()->routeIs('pi-planner.*')) aria-current="page" @endif>Planetary Industry</a>
             <a href="{{ route('dashboard', ['tab' => 'tab-ore-refining']) }}">Ore Refining</a>
-            <a href="{{ route('dashboard', ['tab' => 'tab-marketbaiters']) }}">Marketbaiters</a>
+            <a href="{{ route('dashboard', ['tab' => 'tab-marketbaiters']) }}" @if(request()->routeIs('dashboard') && request('tab') === 'tab-marketbaiters') aria-current="page" @endif>Comparison Tool</a>
             <a href="{{ route('dashboard', ['tab' => 'tab-admin']) }}">Admin</a>
             <a href="{{ route('dashboard', ['tab' => 'tab-admin-tools']) }}">Admin Tools</a>
+            <a href="{{ route('dashboard', ['tab' => 'tab-admin-contracts']) }}" @if(request()->routeIs('dashboard') && request('tab') === 'tab-admin-contracts') aria-current="page" @endif>Outstanding Contracts</a>
         </nav>
     @endif
 @endauth
