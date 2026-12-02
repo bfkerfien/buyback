@@ -30,19 +30,8 @@ class RefreshJitaPrices extends Command
         }
 
         if ($this->option('fast')) {
-            $regionId = (string) config('buyback.region_id', '10000002');
             $baseTypeIds = $this->fastRefreshTypeIds();
-            $now = now();
-            DB::table('market_price_watchlist')->insertOrIgnore(array_map(fn (int $typeId) => [
-                'region_id' => $regionId,
-                'type_id' => $typeId,
-                'added_at' => $now,
-                'created_at' => $now,
-                'updated_at' => $now,
-            ], $baseTypeIds));
-            $watchedTypeIds = DB::table('market_price_watchlist')
-                ->where('region_id', $regionId)->pluck('type_id')->map(fn ($id) => (int) $id)->all();
-            return $this->refreshTypeIds(array_merge($baseTypeIds, $watchedTypeIds), '15-minute appraisal and core market set', $refresher);
+            return $this->refreshTypeIds($baseTypeIds, '15-minute appraisal and core market set', $refresher);
         }
 
         if ($this->option('worker-one')) {
@@ -106,9 +95,10 @@ class RefreshJitaPrices extends Command
      */
     private function workerOneRefreshTypeIds(): array
     {
-        $regionId = (string) config('buyback.region_id', '10000002');
-        $watchedTypeIds = DB::table('market_price_watchlist')
-            ->where('region_id', $regionId)
+        // Keep refreshing every type ever included in an appraisal quote.
+        // This replaces the old watchlist table.
+        $watchedTypeIds = DB::table('appraisal_quote_items')
+            ->distinct()
             ->pluck('type_id')
             ->map(fn ($id) => (int) $id)
             ->all();
@@ -251,7 +241,6 @@ class RefreshJitaPrices extends Command
         $regionId = (int) config('buyback.region_id', 10000002);
         $stationId = (int) config('buyback.jita_station_id', 60003760);
         $pages = 1;
-        $orders = [];
         $prices = [];
 
         try {
@@ -270,14 +259,6 @@ class RefreshJitaPrices extends Command
                     if ($typeId < 1 || $price <= 0 || $volume < 1) continue;
 
                     $isBuy = (bool) ($order['is_buy_order'] ?? false);
-                    $orders[] = [
-                        'type_id' => $typeId,
-                        'region_id' => (string) $regionId,
-                        'location_id' => $stationId,
-                        'is_buy_order' => $isBuy,
-                        'price' => $price,
-                        'volume_remain' => $volume,
-                    ];
                     $prices[$typeId] ??= ['buy' => null, 'sell' => null];
                     if ($isBuy) {
                         $prices[$typeId]['buy'] = $prices[$typeId]['buy'] === null ? $price : max($prices[$typeId]['buy'], $price);
@@ -294,18 +275,17 @@ class RefreshJitaPrices extends Command
             return self::FAILURE;
         }
 
-        if (!$orders) {
+        if (!$prices) {
             $this->newLine();
             $this->error('No Jita IV - Moon 4 orders found; refresh was not recorded as successful.');
             return self::FAILURE;
         }
 
-        $this->storeOrderBook($orders);
         $snapshots = [];
         foreach ($prices as $typeId => $price) {
             $snapshots[] = ['type_id' => $typeId, 'buy_price' => $price['buy'], 'sell_price' => $price['sell']];
         }
-        foreach (array_chunk($snapshots, 500) as $chunk) $this->storeSnapshots($chunk);
+        foreach (array_chunk($snapshots, 500) as $chunk) $this->storeCurrentPrices($chunk);
 
         $refreshedAt = now();
         foreach ([
@@ -319,24 +299,11 @@ class RefreshJitaPrices extends Command
         }
 
         $this->newLine();
-        $this->info('Saved '.count($orders).' Jita IV - Moon 4 orders covering '.count($prices).' item types across '.$pages.' market pages.');
+        $this->info('Saved current Jita IV - Moon 4 prices for '.count($prices).' item types across '.$pages.' market pages.');
         return self::SUCCESS;
     }
 
-    private function storeOrderBook(array $orders): void
-    {
-        $now = now();
-        foreach (array_chunk($orders, 500) as $chunk) {
-            $records = array_map(fn (array $order) => $order + [
-                'observed_at' => $now,
-                'created_at' => $now,
-                'updated_at' => $now,
-            ], $chunk);
-            DB::table('market_order_book_snapshots')->insert($records);
-        }
-    }
-
-    private function storeSnapshots(array $rows): void
+    private function storeCurrentPrices(array $rows): void
     {
         $now = now();
         $records = array_map(fn (array $row) => [
