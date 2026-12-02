@@ -32,11 +32,10 @@ class SyncWorkerTypeLists extends Command
                             'Green Arisite', 'Lyavite', 'Mercium', 'Oeryl', 'Pithix', 'Polygypsum', 'Zuthrine',
                         ]);
                 })->orWhere(function ($q) {
-                    $q->where('t.type_name', 'like', 'Compressed %')
-                        ->where(function ($moon) {
-                            $moon->where('g.category_name', 'like', '%Moon%')
-                                ->orWhere('g.group_name', 'like', '%Moon%');
-                        });
+                    $q->where(function ($moon) {
+                        $moon->where('g.category_name', 'like', '%Moon%')
+                            ->orWhere('g.group_name', 'like', '%Moon%');
+                    });
                 })->orWhere(function ($q) {
                     $q->where('g.group_name', 'Compressed Ice')
                         ->where('t.type_name', 'like', 'Compressed %');
