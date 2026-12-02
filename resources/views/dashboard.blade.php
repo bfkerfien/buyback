@@ -257,9 +257,54 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 </section>
 @endif
 @if($admin)
+<section class="tab-panel" id="tab-admin-contracts" role="tabpanel" hidden>
+<section class="panel">
+<h2>Outstanding contracts issued to My Eve Online</h2>
+@if($adminContractCharacter)
+<p class="muted">Showing every EVE contract with status <strong>outstanding</strong> and recipient <strong>{{ $adminContractCharacter->name }}</strong>. Contracts are included regardless of who issued them.</p>
+@if($adminContractStatus === 'ready')
+<div class="grid" style="margin-bottom:14px">
+<div class="stat">Outstanding contracts<strong>{{ number_format($adminContracts->count()) }}</strong><div class="muted">All pages returned by EVE ESI.</div></div>
+<div class="stat">Total contract price<strong>{{ number_format((float)$adminContracts->sum('price'),2) }} ISK</strong><div class="muted">Sum of listed contract prices.</div></div>
+<div class="stat">Total collateral<strong>{{ number_format((float)$adminContracts->sum('collateral'),2) }} ISK</strong><div class="muted">Sum of outstanding collateral.</div></div>
+</div>
+<div style="overflow-x:auto"><table><thead><tr><th>Contract</th><th>Issuer</th><th>Type</th><th>Description</th><th>Issued</th><th>Expires</th><th>Price</th><th>Reward</th><th>Collateral</th></tr></thead><tbody>
+@forelse($adminContracts as $contract)
+<tr>
+<td>#{{ $contract['contract_id'] }}</td>
+<td>{{ $contract['issuer_name'] }}</td>
+<td>{{ ucfirst(str_replace('_', ' ', $contract['type'])) }}</td>
+<td>{{ $contract['title'] !== '' ? $contract['title'] : ($contract['description'] !== '' ? $contract['description'] : '—') }}@if($contract['title'] !== '' && $contract['description'] !== '')<div class="muted">{{ $contract['description'] }}</div>@endif</td>
+<td>{{ !empty($contract['date_issued']) ? \Illuminate\Support\Carbon::parse($contract['date_issued'])->timezone(config('app.timezone'))->format('M j, Y g:i A') : '—' }}</td>
+<td>{{ !empty($contract['date_expired']) ? \Illuminate\Support\Carbon::parse($contract['date_expired'])->timezone(config('app.timezone'))->format('M j, Y g:i A') : '—' }}</td>
+<td>{{ number_format((float)$contract['price'],2) }} ISK</td>
+<td>{{ number_format((float)$contract['reward'],2) }} ISK</td>
+<td>{{ number_format((float)$contract['collateral'],2) }} ISK</td>
+</tr>
+@empty
+<tr><td colspan="9">There are currently no outstanding contracts issued to My Eve Online.</td></tr>
+@endforelse
+</tbody></table></div>
+@elseif($adminContractStatus === 'reauthorize')
+<p class="muted">{{ $adminContractMessage }}</p>
+@if($adminContractCharacter->user_id === $user->id)
+<a href="{{ route('login.eve.link') }}">Reauthorize My Eve Online</a>
+@else
+<a href="{{ route('login.eve') }}">Sign in with My Eve Online to reauthorize contracts</a>
+@endif
+@else
+<p class="muted">{{ $adminContractMessage ?: 'Unable to load outstanding contracts. Please try again.' }}</p>
+@endif
+@else
+<p class="muted">{{ $adminContractMessage }}</p>
+<a href="{{ route('login.eve') }}">Sign in with My Eve Online to link contract access</a>
+@endif
+</section>
+</section>
 <section class="tab-panel" id="tab-marketbaiters" role="tabpanel" hidden>
 <section class="panel">
-<h2>Prepare a 10,000-unit ore manifest</h2>
+<h2>Comparison Tool</h2>
+<h3>Prepare a 10,000-unit ore manifest</h3>
 <p class="muted" style="line-height:1.7">Create a copy-ready list containing 10,000 units of every published asteroid ore type in the imported SDE, including compressed variants.</p>
 <button type="button" id="copy-compressed-ore">Copy 10,000 of every ore</button>
 <span id="compressed-ore-copy-status" class="muted" aria-live="polite" style="margin-left:10px"></span>
