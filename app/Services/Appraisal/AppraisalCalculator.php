@@ -429,16 +429,14 @@ final class AppraisalCalculator
     {
         // Buyback valuation must never read Jita Sell columns.
         $column = 'buy_price';
-        $snapshotIdColumn = 'buy_snapshot_id';
         $observedAtColumn = 'buy_observed_at';
         $snapshot = DB::table('market_price_current')
             ->where('type_id', $typeId)
             ->where('region_id', $regionId)
             ->where('source', 'esi-jita-4-4-depth-' . max(1, $depth))
-            ->whereNotNull($snapshotIdColumn)
             ->whereNotNull($column)
             ->where($column, '>', 0)
-            ->orderByDesc($snapshotIdColumn)
+            ->orderByDesc($observedAtColumn)
             ->first([$column, $observedAtColumn]);
 
         if (!$snapshot) {
