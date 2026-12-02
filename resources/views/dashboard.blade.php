@@ -240,7 +240,7 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 <div class="row">
 <label>Uncompressed gas buyback (%)<input name="uncompressed_percent" type="number" min="0.01" max="100" step="0.01" value="{{ $uncompressedGasTypes->isNotEmpty() ? ($appraisalPayoutRules->get($uncompressedGasTypes->first()->type_id)?->payout_percent ?? 85) : 85 }}" required></label>
 <label>Compressed gas buyback (%)<input name="compressed_percent" type="number" min="0.01" max="100" step="0.01" value="{{ $compressedGasTypes->isNotEmpty() ? ($appraisalPayoutRules->get($compressedGasTypes->first()->type_id)?->payout_percent ?? 60) : 60 }}" required></label>
-<label>Compressed gas Jita buy-order depth (units)<input name="price_depth" type="number" min="1" max="2000000000" step="1" value="{{ $gasPricingSettings->get('gas_buy_depth', 50000) }}" required></label>
+<label>Compressed gas Jita buy-order depth (units)<input name="price_depth" type="number" min="1" max="2000000000" step="1" value="{{ $gasPricingSettings->get('gas_buy_depth', 2000) }}" required></label>
 </div>
 <button type="submit">Save gas pricing settings</button>
 </form>
