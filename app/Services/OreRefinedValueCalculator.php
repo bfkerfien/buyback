@@ -69,6 +69,10 @@ final class OreRefinedValueCalculator
             ->where('source', 'like', 'esi-jita-4-4-depth-%')
             ->whereNotNull('buy_price')
             ->where('buy_price', '>', 0)
+            ->where(function ($query) {
+                $query->whereNull('buy_depth_null_count')
+                    ->orWhere('buy_depth_null_count', 0);
+            })
             ->orderByDesc('buy_observed_at')
             ->get(['type_id', 'buy_price', 'buy_observed_at'])
             ->groupBy('type_id');
@@ -95,7 +99,7 @@ final class OreRefinedValueCalculator
             }
 
             $valuePerPortion = 0.0;
-            $latestObservedAt = null;
+            $oldestObservedAt = null;
             $complete = true;
 
             foreach ($recipe as $material) {
@@ -113,12 +117,12 @@ final class OreRefinedValueCalculator
                 $valuePerPortion += $yieldedQuantity * (float) $price->buy_price;
 
                 $observedAt = $price->buy_observed_at;
-                if ($observedAt && (!$latestObservedAt || $observedAt > $latestObservedAt)) {
-                    $latestObservedAt = $observedAt;
+                if ($observedAt && (!$oldestObservedAt || $observedAt < $oldestObservedAt)) {
+                    $oldestObservedAt = $observedAt;
                 }
             }
 
-            if (!$complete || !$latestObservedAt) {
+            if (!$complete || !$oldestObservedAt) {
                 DB::table('market_price_current')->where('region_id', $regionId)
                     ->where('type_id', $typeId)->where('source', self::SOURCE)->delete();
                 $missing++;
@@ -131,7 +135,7 @@ final class OreRefinedValueCalculator
                 [
                     'buy_price' => $unitValue,
                     'sell_price' => null,
-                    'buy_observed_at' => $latestObservedAt,
+                    'buy_observed_at' => $oldestObservedAt,
                     'sell_observed_at' => null,
                     'buy_snapshot_id' => null,
                     'sell_snapshot_id' => null,
