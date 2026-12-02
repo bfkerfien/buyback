@@ -12,7 +12,7 @@ class OreValueController extends Controller
     public function index(Request $request): View
     {
         // Maximum-skill null-sec Tatara with T2 reprocessing rig and RX-804 implant.
-        $quantity = 10000;
+        $quantity = 1500;
         $piQuantity = 1000;
         $yieldPercent = 90.628;
         $taxPercent = 0.01;
@@ -25,12 +25,6 @@ class OreValueController extends Controller
             ->whereNotNull('buy_price')
             ->where('buy_price', '>', 0)
             ->groupBy('type_id');
-
-        // Mission/NPE-only ore variants are excluded from the normal asteroid basket.
-        $missionOres = [
-            'Arisite', 'Augumene', 'Banidine', 'Flawed Gneiss', 'Geodite',
-            'Green Arisite', 'Lyavite', 'Mercium', 'Oeryl', 'Pithix', 'Polygypsum', 'Zuthrine',
-        ];
 
         $records = DB::table('eve_item_types as ore')
             ->join('eve_item_groups as groups', 'groups.group_id', '=', 'ore.group_id')
@@ -48,9 +42,19 @@ class OreValueController extends Controller
                     ->on('mineral_price.buy_observed_at', '=', 'mineral_latest.latest_at')
                     ->where('mineral_price.region_id', '=', $regionId);
             })
-            ->where('groups.category_name', 'Asteroid')
+            ->where(function ($query) {
+                $query->where('groups.category_name', 'Asteroid')
+                    ->orWhere('groups.group_name', 'like', '%ice%')
+                    ->orWhere('groups.category_name', 'like', '%ice%')
+                    ->orWhereIn('ore.type_name', [
+                        'Compressed Clear Icicle', 'Compressed Glacial Mass', 'Compressed Blue Ice',
+                        'Compressed White Glaze', 'Compressed Enriched Clear Icicle',
+                        'Compressed Smooth Glacial Mass', 'Compressed Thick Blue Ice',
+                        'Compressed Pristine White Glaze',
+                    ]);
+            })
             ->where('ore.published', true)
-            ->whereNotIn('ore.type_name', $missionOres)
+            ->where('ore.type_name', 'like', 'Compressed %')
             ->orderBy('ore.type_name')
             ->get([
                 'ore.type_id as ore_type_id', 'ore.type_name as ore_name', 'ore.portion_size',

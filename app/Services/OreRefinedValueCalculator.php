@@ -137,8 +137,6 @@ final class OreRefinedValueCalculator
                     'sell_price' => null,
                     'buy_observed_at' => $oldestObservedAt,
                     'sell_observed_at' => null,
-                    'buy_snapshot_id' => null,
-                    'sell_snapshot_id' => null,
                     'created_at' => $now,
                     'updated_at' => $now,
                 ]

@@ -158,7 +158,7 @@ class DashboardController extends Controller
             ->join('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
             ->where('t.published', true)
             ->where('g.category_name', 'Asteroid')
-            ->where('t.type_name', 'like', '%Compressed%')
+            ->where('t.type_name', 'like', 'Compressed %')
             ->orderBy('t.type_name')->get(['t.type_id', 't.type_name']) : collect();
         $compressedIceTypes = $loadMarketbaiters ? DB::table('eve_item_types as t')
             ->join('eve_item_groups as g', 'g.group_id', '=', 't.group_id')

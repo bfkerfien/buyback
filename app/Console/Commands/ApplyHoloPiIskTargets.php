@@ -108,11 +108,11 @@ class ApplyHoloPiIskTargets extends Command
             $snapshot = DB::table('market_price_current')
                 ->where('region_id', $regionId)
                 ->where('type_id', $item->type_id)
-                ->whereNotNull('buy_snapshot_id')
+                ->whereNotNull('buy_observed_at')
                 ->whereNotNull('buy_price')
                 ->where('buy_price', '>', 0)
-                ->orderByDesc('buy_snapshot_id')
-                ->first(['buy_price', 'buy_snapshot_id', 'buy_observed_at']);
+                ->orderByDesc('buy_observed_at')
+                ->first(['buy_price', 'buy_observed_at']);
 
             if (!$snapshot) {
                 $this->error("Missing current Jita buy snapshot for {$name} (type ID {$item->type_id}). No rates were changed.");

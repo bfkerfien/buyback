@@ -34,21 +34,21 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 <section class="panel">
 <h2 style="margin:0 0 10px">Refining profile</h2>
 <div class="profile">
-<div class="stat"><span>Comparison quantity</span><strong>{{ number_format($quantity) }} units of each ore</strong></div>
+<div class="stat"><span>Comparison quantity</span><strong>{{ number_format($quantity) }} units of each compressed ore and ice</strong></div>
 <div class="stat"><span>Structure</span><strong>Null-sec Tatara · T2 rig</strong></div>
 <div class="stat"><span>Skills / implant</span><strong>All skills V · RX-804</strong></div>
 <div class="stat"><span>Reprocessing yield / tax</span><strong>{{ number_format($yieldPercent,3) }}% / {{ number_format($taxPercent,2) }}%</strong></div>
-<div class="stat"><span>Ore sale basket · all priced ore</span><strong>{{ number_format($oreSaleValueTotal,2) }} ISK</strong></div>
+<div class="stat"><span>Compressed ore and ice sale basket · all priced types</span><strong>{{ number_format($oreSaleValueTotal,2) }} ISK</strong></div>
 <div class="stat"><span>PI basket · 1,000 of each</span><strong>{{ number_format($piBasketValue,2) }} ISK</strong><span>{{ number_format($piPricedCount) }} / {{ number_format($piItems->count()) }} commodities priced</span></div>
 <div class="stat"><span>Combined basket · ore + PI</span><strong>{{ number_format($combinedSaleValueTotal,2) }} ISK</strong></div>
 </div>
-<p class="muted">Regular published asteroid ore is included, compressed and uncompressed; mission-specific ores are excluded. Reprocessing uses complete SDE portions only. The PI basket values 1,000 units of every published Planetary Commodity at Jita buy prices. Items without a stored price are excluded from basket totals.</p>
+<p class="muted">Only published compressed asteroid ores and compressed ice are included, with every variant at {{ number_format($quantity) }} units. Reprocessing uses complete SDE portions only. The PI basket values 1,000 units of every published Planetary Commodity at Jita buy prices. Items without a stored price are excluded from basket totals.</p>
 </section>
 <section class="panel">
-<div class="notice">Jita IV - Moon 4 buy-order snapshots · {{ $rows->count() }} regular ore types · {{ $pricedCount }} with complete ore and mineral pricing. {{ $piItems->count() }} Planetary Commodities loaded, {{ $piPricedCount }} priced. Combined priced sell basket: <strong>{{ number_format($combinedSaleValueTotal,2) }} ISK</strong> (10,000 units of each ore plus 1,000 units of each PI item). Missing prices and incomplete SDE recipes are not estimated.</div>
+<div class="notice">Jita IV - Moon 4 buy-order prices · {{ $rows->count() }} compressed ore and ice types · {{ $pricedCount }} with complete ore and refining-input pricing. {{ $piItems->count() }} Planetary Commodities loaded, {{ $piPricedCount }} priced. Combined priced sell basket: <strong>{{ number_format($combinedSaleValueTotal,2) }} ISK</strong> ({{ number_format($quantity) }} units of each compressed ore and ice plus 1,000 units of each PI item). Missing prices and incomplete SDE recipes are not estimated.</div>
 </section>
 <section class="panel">
-<h2 style="margin:0 0 6px">All ore · value of {{ number_format($quantity) }} units each</h2>
+<h2 style="margin:0 0 6px">Compressed ores and ice · value of {{ number_format($quantity) }} units each</h2>
 <div class="table-wrap"><table>
 <thead><tr><th>Ore</th><th>Quantity</th><th>Refine batches</th><th>Jita buy / unit</th><th>Sell ore · total</th><th>Refined minerals · net</th><th>Difference</th><th>Better value</th><th>Minerals</th></tr></thead>
 <tbody>
@@ -99,7 +99,7 @@ No CCP SDE reprocessing recipe found for this ore.
 </tbody>
 <tfoot><tr><th colspan="4">Total PI basket · priced commodities only</th><th>{{ number_format($piBasketValue,2) }} ISK</th></tr></tfoot>
 </table></div>
-<div class="notice" style="margin-top:12px">Combined basket: {{ number_format($oreSaleValueTotal,2) }} ISK for 10,000 units of each priced regular ore, plus {{ number_format($piBasketValue,2) }} ISK for 1,000 units of each priced PI commodity = <strong>{{ number_format($combinedSaleValueTotal,2) }} ISK</strong>. Commodities without a Jita buy price are not included.</div>
+<div class="notice" style="margin-top:12px">Combined basket: {{ number_format($oreSaleValueTotal,2) }} ISK for {{ number_format($quantity) }} units of each priced compressed ore and ice, plus {{ number_format($piBasketValue,2) }} ISK for 1,000 units of each priced PI commodity = <strong>{{ number_format($combinedSaleValueTotal,2) }} ISK</strong>. Commodities without a Jita buy price are not included.</div>
 </section>
 <section class="panel" id="pi-profitability">
 <h2 style="margin:0 0 6px">PI production profitability · admin</h2>
