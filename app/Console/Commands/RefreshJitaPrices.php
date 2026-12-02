@@ -11,7 +11,7 @@ use Throwable;
 
 class RefreshJitaPrices extends Command
 {
-    protected $signature = 'buyback:refresh-jita-prices {type_ids?* : Optional EVE type IDs when refreshing selected items} {--all : Refresh every item with orders at Jita IV - Moon 4} {--pi : Refresh every input and output type used by imported PI schematics} {--fast : Refresh compressed asteroid ores, compressed ice, selected ice products, eight minerals, and all PI recipe items} {--ships : Refresh all published ship hulls} {--worker-one : Refresh watched non-PI items excluding ores, ice products, minerals, and isotopes}';
+    protected $signature = 'buyback:refresh-jita-prices {type_ids?* : Optional EVE type IDs when refreshing selected items} {--all : Refresh every item with orders at Jita IV - Moon 4} {--pi : Refresh every input and output type used by imported PI schematics} {--fast : Refresh compressed asteroid ores, compressed ice, selected ice products, eight minerals, and all PI recipe items} {--ships : Refresh all published ship hulls} {--worker-one : Refresh appraised non-PI items excluding compressed ores, compressed ice, minerals, and ice products}';
     protected $description = 'Fetch Jita IV - Moon 4 market order depth and prices from EVE ESI.';
 
     public function handle(JitaMarketPriceRefresher $refresher): int
@@ -97,7 +97,7 @@ class RefreshJitaPrices extends Command
     {
         // Keep refreshing every type ever included in an appraisal quote.
         // This replaces the old watchlist table.
-        $watchedTypeIds = DB::table('appraisal_quote_items')
+        $appraisedTypeIds = DB::table('appraisal_quote_items')
             ->distinct()
             ->pluck('type_id')
             ->map(fn ($id) => (int) $id)
@@ -123,7 +123,6 @@ class RefreshJitaPrices extends Command
             ->join('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
             ->where('t.published', true)
             ->where('g.group_name', 'Compressed Ice')
-            ->where('t.type_name', 'like', 'Compressed %')
             ->pluck('t.type_id')->all();
 
         $mineralIds = DB::table('eve_item_types as t')
