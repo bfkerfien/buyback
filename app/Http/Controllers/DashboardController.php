@@ -117,7 +117,7 @@ class DashboardController extends Controller
             'open_jobs' => DB::table('runner_jobs')->where('status', 'open')->count(),
             'users' => DB::table('users')->count(),
         ] : [];
-        $headerMessages = $admin && $activeTab === 'tab-admin'
+        $headerMessages = $admin && $activeTab === 'tab-admin' && Schema::hasTable('header_messages')
             ? DB::table('header_messages')->orderBy('id')->get()
             : collect();
         $priceRefreshStatus = $loadAdminQueue
