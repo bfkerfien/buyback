@@ -75,10 +75,6 @@ final class JitaMarketPriceRefresher
                 $failed++;
             }
 
-            DB::table('market_price_watchlist')
-                ->where('region_id', (string) config('buyback.region_id', '10000002'))
-                ->where('type_id', $typeId)
-                ->update(['last_checked_at' => now(), 'updated_at' => now()]);
         }
 
         return ['saved' => $saved, 'failed' => $failed];
