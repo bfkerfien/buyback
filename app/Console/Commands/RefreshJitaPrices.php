@@ -11,7 +11,7 @@ use Throwable;
 
 class RefreshJitaPrices extends Command
 {
-    protected $signature = 'buyback:refresh-jita-prices {type_ids?* : Optional EVE type IDs when refreshing selected items} {--all : Refresh every item with orders at Jita IV - Moon 4} {--pi : Refresh every input and output type used by imported PI schematics} {--fast : Refresh compressed asteroid ores, compressed ice, selected ice products, eight minerals, and all PI recipe items} {--ships : Refresh all published ship hulls}';
+    protected $signature = 'buyback:refresh-jita-prices {type_ids?* : Optional EVE type IDs when refreshing selected items} {--all : Refresh every item with orders at Jita IV - Moon 4} {--pi : Refresh every input and output type used by imported PI schematics} {--fast : Refresh compressed asteroid ores, compressed ice, selected ice products, eight minerals, and all PI recipe items} {--ships : Refresh all published ship hulls} {--worker-one : Refresh watched non-PI items excluding ores, ice products, minerals, and isotopes}';
     protected $description = 'Fetch Jita IV - Moon 4 market order depth and prices from EVE ESI.';
 
     public function handle(JitaMarketPriceRefresher $refresher): int
@@ -23,7 +23,7 @@ class RefreshJitaPrices extends Command
 
         $typeIds = array_values(array_unique(array_filter(array_map('intval', $this->argument('type_ids')), fn (int $id) => $id > 0)));
 
-        $modeCount = (int) $this->option('all') + (int) $this->option('pi') + (int) $this->option('fast') + (int) $this->option('ships');
+        $modeCount = (int) $this->option('all') + (int) $this->option('pi') + (int) $this->option('fast') + (int) $this->option('ships') + (int) $this->option('worker-one');
         if ($modeCount > 1 || ($typeIds && $modeCount > 0)) {
             $this->error('Choose one refresh mode or provide explicit type IDs.');
             return self::FAILURE;
@@ -43,6 +43,19 @@ class RefreshJitaPrices extends Command
             $watchedTypeIds = DB::table('market_price_watchlist')
                 ->where('region_id', $regionId)->pluck('type_id')->map(fn ($id) => (int) $id)->all();
             return $this->refreshTypeIds(array_merge($baseTypeIds, $watchedTypeIds), '15-minute appraisal and core market set', $refresher);
+        }
+
+        if ($this->option('worker-one')) {
+            if ($typeIds) {
+                $this->error('Use --worker-one by itself, without explicit type IDs.');
+                return self::FAILURE;
+            }
+
+            return $this->refreshTypeIds(
+                $this->workerOneRefreshTypeIds(),
+                '20-minute non-PI market watchlist',
+                $refresher
+            );
         }
 
         if ($this->option('ships')) {
@@ -83,6 +96,80 @@ class RefreshJitaPrices extends Command
         }
 
         return $this->refreshTypeIds($typeIds, 'explicit type list', $refresher);
+    }
+
+    /**
+     * Worker 1 refreshes tracked appraisal items, excluding the dedicated PI
+     * checker set and the market categories handled by the fast/core refresh.
+     *
+     * @return array<int, int>
+     */
+    private function workerOneRefreshTypeIds(): array
+    {
+        $regionId = (string) config('buyback.region_id', '10000002');
+        $watchedTypeIds = DB::table('market_price_watchlist')
+            ->where('region_id', $regionId)
+            ->pluck('type_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        if (!$watchedTypeIds) {
+            return [];
+        }
+
+        $piTypeIds = array_merge(
+            DB::table('eve_planet_schematics')->pluck('product_type_id')->all(),
+            DB::table('eve_planet_schematic_inputs')->pluck('type_id')->all()
+        );
+
+        $compressedOreIds = DB::table('eve_item_types as t')
+            ->join('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
+            ->where('t.published', true)
+            ->where('g.category_name', 'Asteroid')
+            ->where('t.type_name', 'like', 'Compressed %')
+            ->pluck('t.type_id')->all();
+
+        $compressedIceIds = DB::table('eve_item_types as t')
+            ->join('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
+            ->where('t.published', true)
+            ->where('g.group_name', 'Compressed Ice')
+            ->where('t.type_name', 'like', 'Compressed %')
+            ->pluck('t.type_id')->all();
+
+        $mineralIds = DB::table('eve_item_types as t')
+            ->join('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
+            ->where('t.published', true)
+            ->where('g.group_name', 'Mineral')
+            ->whereIn('t.type_name', [
+                'Tritanium', 'Pyerite', 'Mexallon', 'Isogen',
+                'Nocxium', 'Zydrine', 'Megacyte', 'Morphite',
+            ])
+            ->pluck('t.type_id')->all();
+
+        $excludedIceProducts = DB::table('eve_item_types')
+            ->where('published', true)
+            ->where(function ($query) {
+                $query->where('type_name', 'like', '% Isotopes')
+                    ->orWhereIn('type_name', [
+                        'Heavy Water',
+                        'Liquid Ozone',
+                        'Strontium Clathrates',
+                    ]);
+            })
+            ->pluck('type_id')->all();
+
+        $excludedIds = array_fill_keys(array_map('intval', array_merge(
+            $piTypeIds,
+            $compressedOreIds,
+            $compressedIceIds,
+            $mineralIds,
+            $excludedIceProducts
+        )), true);
+
+        return array_values(array_filter(
+            array_unique(array_filter($watchedTypeIds, fn (int $id) => $id > 0)),
+            fn (int $id) => !isset($excludedIds[$id])
+        ));
     }
 
     private function fastRefreshTypeIds(): array
