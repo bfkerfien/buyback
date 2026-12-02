@@ -104,6 +104,24 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 @if($admin)
 <section class="tab-panel" id="tab-admin" role="tabpanel" hidden>
 <section class="panel">
+<h2>Three scrolling header lines</h2>
+<p class="muted">Edit the text and Live setting for each existing line. Live = 1 displays the line; Live = 0 hides it. The current layout, colors, and scrolling behavior stay unchanged.</p>
+@foreach($headerMessages as $headerMessage)
+<form method="post" action="{{ route('admin.header-messages.update', $headerMessage->id) }}" style="padding:14px 0;border-top:1px solid #294a56">
+@csrf
+<label>Scrolling line {{ $headerMessage->id }} text
+<textarea name="message" maxlength="500" required>{{ old('message', $headerMessage->message) }}</textarea>
+</label>
+<label style="display:flex;align-items:center;gap:10px;margin:0 0 12px">
+<input type="hidden" name="live" value="0">
+<input type="checkbox" name="live" value="1" @checked((bool)$headerMessage->live) style="width:auto;margin:0">
+<span>Live (1 = display, 0 = hidden)</span>
+</label>
+<button type="submit">Save line {{ $headerMessage->id }}</button>
+</form>
+@endforeach
+</section>
+<section class="panel">
 <h2>Market data status</h2>
 <div class="grid">
 <div class="stat">Last full Jita price database refresh<strong style="font-size:17px">{{ $lastJitaPriceRefreshAt ? \Illuminate\Support\Carbon::parse($lastJitaPriceRefreshAt)->timezone(config('app.timezone'))->format('M j, Y g:i:s A T') : 'Not recorded yet' }}</strong><div class="muted">This timestamp changes only after a successful full-market refresh, not a single-item refresh.</div></div>
