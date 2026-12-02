@@ -49,7 +49,7 @@ class RepairEveCatalog extends Command
         $schematicsFile = $directory . '/planetSchematics.jsonl';
         if (is_file($schematicsFile) && is_readable($schematicsFile)) {
             $this->info('Importing planetary-industry schematics...');
-            $exit = Artisan::call('buyback:import-planet-schematics', ['file' => $schematicsFile]);
+            $exit = Artisan::call('buyback:import-planet-schematics', ['schematics' => $schematicsFile]);
             $this->output->write(Artisan::output());
             if ($exit !== self::SUCCESS) {
                 $this->error('The planetary schematic import failed.');
