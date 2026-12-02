@@ -58,9 +58,7 @@ final class AppraisalCalculator
             ->get(['type_id', 'type_name', 'volume'])->keyBy('type_id');
 
                 $appraisalPayoutRules = DB::table('appraisal_payout_rules')->get()->keyBy('type_id');
-        $mineralPricingSettings = DB::table('buyback_system_status')->where('status_key', 'like', 'mineral_buy_%')->pluck('status_value', 'status_key');
-        $icePricingSettings = DB::table('buyback_system_status')->where('status_key', 'like', 'ice_%')->pluck('status_value', 'status_key');
-        $gasPricingSettings = DB::table('buyback_system_status')->where('status_key', 'like', 'gas_%')->pluck('status_value', 'status_key');
+        $marketOrderDepths = DB::table('market_order_depth')->pluck('buy_depth', 'type_id');
         $compressedGasTypes = DB::table('eve_item_types as t')
             ->join('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
             ->where('t.published', true)
@@ -87,7 +85,6 @@ final class AppraisalCalculator
             'heavy water', 'liquid ozone', 'strontium clathrates',
             'nitrogen isotopes', 'oxygen isotopes', 'hydrogen isotopes', 'helium isotopes',
         ];
-        $gasDepth = max(1, (int) $gasPricingSettings->get('gas_buy_depth', 50000));
 
         foreach ($parsedItems as $item) {
             $type = $types->get(mb_strtolower($item['name']));
@@ -153,7 +150,7 @@ final class AppraisalCalculator
             // compressed counterpart. Only the configured payout percentage differs
             // between compressed and uncompressed inventory submissions.
             if ($isGas) {
-                $depth = max(1, (int) $gasPricingSettings->get('gas_buy_depth', 50000));
+                $depth = max(1, (int) $marketOrderDepths->get((int) $compressedGasType->type_id, 2000));
                 $marketPrice = $this->currentJitaPrice((int) $compressedGasType->type_id, $regionId, $depth);
                 if ($marketPrice === null) {
                     $unpricedTypes[] = $item['name'] . ' (no current Jita buy price for its compressed gas reference)';
@@ -171,7 +168,7 @@ final class AppraisalCalculator
                 // Standard ice without faction isotope outputs is valued directly
                 // from its current Jita buy price; payout rate comes from the item rule.
                 $typeId = (int) $type->type_id;
-                $depth = max(1, (int) $icePricingSettings->get('ice_buy_depth_' . $typeId, 1000));
+                $depth = max(1, (int) $marketOrderDepths->get($typeId, 2000));
                 $marketPrice = $this->currentJitaPrice($typeId, $regionId, $depth);
 
                 if ($marketPrice === null) {
@@ -194,10 +191,7 @@ final class AppraisalCalculator
                 // Jita buy orders. Regional ice ores themselves are handled by
                 // the shared SDE reprocessing path below, like asteroid and moon ore.
                 $typeId = (int) $type->type_id;
-                $depth = max(1, (int) $icePricingSettings->get(
-                    'ice_buy_depth_' . $typeId,
-                    1000
-                ));
+                $depth = max(1, (int) $marketOrderDepths->get($typeId, 2000));
                 $marketPrice = $this->currentJitaPrice($typeId, $regionId, $depth);
 
                 if ($marketPrice === null) {
@@ -254,9 +248,9 @@ final class AppraisalCalculator
                     ], true);
 
                     if ($isIceRefiningProduct) {
-                        $depth = max(1, (int) $icePricingSettings->get('ice_buy_depth_' . $mineralId, 1000));
+                        $depth = max(1, (int) $marketOrderDepths->get($mineralId, 2000));
                     } else {
-                        $depth = max(1, (int) $mineralPricingSettings->get('mineral_buy_depth_' . $mineralId, $defaultDepths[$mineral->type_name] ?? 50000));
+                        $depth = max(1, (int) $marketOrderDepths->get($mineralId, 2000));
                     }
 
                     $mineralPrice = $this->currentJitaPrice($mineralId, $regionId, $depth);
@@ -296,12 +290,7 @@ final class AppraisalCalculator
                 // items use the best visible buy order unless they have a category rule.
                 $isDirectMineralForPricing = mb_strtolower((string) ($type->category_name ?? '')) === 'material'
                     && mb_strtolower((string) ($type->group_name ?? '')) === 'mineral';
-                $directDepth = $isDirectMineralForPricing
-                    ? max(1, (int) $mineralPricingSettings->get(
-                        'mineral_buy_depth_' . (int) $type->type_id,
-                        $defaultMineralDepths[$type->type_name] ?? 50000
-                    ))
-                    : 1;
+                $directDepth = max(1, (int) $marketOrderDepths->get((int) $type->type_id, 2000));
                 // Percentage-based buyback offers are always based on Jita Buy.
                 $marketPrice = $this->currentJitaPrice((int) $type->type_id, $regionId, $directDepth);
                 $unitPrice = $marketPrice['price'] ?? null;
