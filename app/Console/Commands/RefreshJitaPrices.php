@@ -11,7 +11,7 @@ use Throwable;
 
 class RefreshJitaPrices extends Command
 {
-    protected $signature = 'buyback:refresh-jita-prices {type_ids?* : Optional EVE type IDs when refreshing selected items} {--all : Refresh every item with orders at Jita IV - Moon 4} {--worker-pi : Refresh enabled item types in worker_pi} {--fast : Refresh compressed asteroid ores, compressed ice, selected ice products, eight minerals, and all PI recipe items} {--ships : Refresh all published ship hulls} {--worker-general : Refresh enabled item types in worker_general}';
+    protected $signature = 'buyback:refresh-jita-prices {type_ids?* : Optional EVE type IDs when refreshing selected items} {--all : Refresh every item with orders at Jita IV - Moon 4} {--worker-pi : Refresh enabled item types in worker_pi} {--worker-ore : Refresh ore/mineral/ice prices and calculate refined ore values} {--fast : Refresh compressed asteroid ores, compressed ice, selected ice products, eight minerals, and all PI recipe items} {--ships : Refresh all published ship hulls} {--worker-general : Refresh enabled item types in worker_general}';
     protected $description = 'Fetch Jita IV - Moon 4 market order depth and prices from EVE ESI.';
 
     public function handle(JitaMarketPriceRefresher $refresher): int
@@ -23,7 +23,7 @@ class RefreshJitaPrices extends Command
 
         $typeIds = array_values(array_unique(array_filter(array_map('intval', $this->argument('type_ids')), fn (int $id) => $id > 0)));
 
-        $modeCount = (int) $this->option('all') + (int) $this->option('worker-pi') + (int) $this->option('fast') + (int) $this->option('ships') + (int) $this->option('worker-general');
+        $modeCount = (int) $this->option('all') + (int) $this->option('worker-pi') + (int) $this->option('worker-ore') + (int) $this->option('fast') + (int) $this->option('ships') + (int) $this->option('worker-general');
         if ($modeCount > 1 || ($typeIds && $modeCount > 0)) {
             $this->error('Choose one refresh mode or provide explicit type IDs.');
             return self::FAILURE;
@@ -45,6 +45,36 @@ class RefreshJitaPrices extends Command
                 'worker_general 20-minute market watchlist',
                 $refresher
             );
+        }
+
+        if ($this->option('worker-ore')) {
+            if ($typeIds) {
+                $this->error('Use --worker-ore by itself, without explicit type IDs.');
+                return self::FAILURE;
+            }
+
+            $oreTypeIds = DB::table('worker_ore')
+                ->where('enabled', true)
+                ->orderBy('type_id')
+                ->pluck('type_id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+
+            if (!$oreTypeIds) {
+                $this->error('No enabled item types are in worker_ore. Synchronize worker lists first.');
+                return self::FAILURE;
+            }
+
+            $marketResult = $refresher->refreshTypes($oreTypeIds);
+            $valueResult = app(OreRefinedValueCalculator::class)->calculateAndStore($oreTypeIds);
+            $this->info('worker_ore: refreshed ' . $marketResult['saved'] . ' of ' . count($oreTypeIds)
+                . ' market prices; calculated ' . $valueResult['calculated'] . ' refined ore/ice values; '
+                . $valueResult['missing'] . ' ore/ice values missing required recipes or mineral prices; '
+                . $marketResult['failed'] . ' ESI requests failed.');
+
+            return $marketResult['failed'] === 0 && $valueResult['missing'] === 0
+                ? self::SUCCESS
+                : self::FAILURE;
         }
 
         if ($this->option('ships')) {
