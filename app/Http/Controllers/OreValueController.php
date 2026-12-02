@@ -19,9 +19,11 @@ class OreValueController extends Controller
         $regionId = (string) config('buyback.region_id', '10000002');
 
         $latestPrices = DB::table('market_price_current')
-            ->selectRaw('type_id, MAX(buy_snapshot_id) as latest_id')
+            ->selectRaw('type_id, MAX(buy_observed_at) as latest_at')
             ->where('region_id', $regionId)
-            ->whereNotNull('buy_snapshot_id')
+            ->whereNotNull('buy_observed_at')
+            ->whereNotNull('buy_price')
+            ->where('buy_price', '>', 0)
             ->groupBy('type_id');
 
         // Mission/NPE-only ore variants are excluded from the normal asteroid basket.
@@ -35,9 +37,17 @@ class OreValueController extends Controller
             ->leftJoin('eve_type_materials as materials', 'materials.type_id', '=', 'ore.type_id')
             ->leftJoin('eve_item_types as mineral', 'mineral.type_id', '=', 'materials.material_type_id')
             ->leftJoinSub($latestPrices, 'ore_latest', fn ($join) => $join->on('ore_latest.type_id', '=', 'ore.type_id'))
-            ->leftJoin('market_price_current as ore_price', 'ore_price.buy_snapshot_id', '=', 'ore_latest.latest_id')
+            ->leftJoin('market_price_current as ore_price', function ($join) use ($regionId) {
+                $join->on('ore_price.type_id', '=', 'ore_latest.type_id')
+                    ->on('ore_price.buy_observed_at', '=', 'ore_latest.latest_at')
+                    ->where('ore_price.region_id', '=', $regionId);
+            })
             ->leftJoinSub($latestPrices, 'mineral_latest', fn ($join) => $join->on('mineral_latest.type_id', '=', 'materials.material_type_id'))
-            ->leftJoin('market_price_current as mineral_price', 'mineral_price.buy_snapshot_id', '=', 'mineral_latest.latest_id')
+            ->leftJoin('market_price_current as mineral_price', function ($join) use ($regionId) {
+                $join->on('mineral_price.type_id', '=', 'mineral_latest.type_id')
+                    ->on('mineral_price.buy_observed_at', '=', 'mineral_latest.latest_at')
+                    ->where('mineral_price.region_id', '=', $regionId);
+            })
             ->where('groups.category_name', 'Asteroid')
             ->where('ore.published', true)
             ->whereNotIn('ore.type_name', $missionOres)
@@ -128,7 +138,11 @@ class OreValueController extends Controller
         $piRecords = DB::table('eve_item_types as item')
             ->join('eve_item_groups as groups', 'groups.group_id', '=', 'item.group_id')
             ->leftJoinSub($latestPrices, 'item_latest', fn ($join) => $join->on('item_latest.type_id', '=', 'item.type_id'))
-            ->leftJoin('market_price_current as item_price', 'item_price.buy_snapshot_id', '=', 'item_latest.latest_id')
+            ->leftJoin('market_price_current as item_price', function ($join) use ($regionId) {
+                $join->on('item_price.type_id', '=', 'item_latest.type_id')
+                    ->on('item_price.buy_observed_at', '=', 'item_latest.latest_at')
+                    ->where('item_price.region_id', '=', $regionId);
+            })
             ->where('groups.category_id', 43)
             ->where('item.published', true)
             ->orderBy('groups.group_id')
@@ -181,7 +195,11 @@ class OreValueController extends Controller
             ->join('eve_item_types as product', 'product.type_id', '=', 'schematic.product_type_id')
             ->join('eve_item_groups as product_group', 'product_group.group_id', '=', 'product.group_id')
             ->leftJoinSub($latestPrices, 'product_latest', fn ($join) => $join->on('product_latest.type_id', '=', 'product.type_id'))
-            ->leftJoin('market_price_current as product_price', 'product_price.buy_snapshot_id', '=', 'product_latest.latest_id')
+            ->leftJoin('market_price_current as product_price', function ($join) use ($regionId) {
+                $join->on('product_price.type_id', '=', 'product_latest.type_id')
+                    ->on('product_price.buy_observed_at', '=', 'product_latest.latest_at')
+                    ->where('product_price.region_id', '=', $regionId);
+            })
             ->where('product_group.category_id', 43)
             ->whereIn('product_group.group_id', array_values($tierGroups))
             ->where('product.published', true)
@@ -203,7 +221,11 @@ class OreValueController extends Controller
                 ->join('eve_item_types as input_type', 'input_type.type_id', '=', 'input.type_id')
                 ->leftJoin('eve_item_groups as input_group', 'input_group.group_id', '=', 'input_type.group_id')
                 ->leftJoinSub($latestPrices, 'input_latest', fn ($join) => $join->on('input_latest.type_id', '=', 'input.type_id'))
-                ->leftJoin('market_price_current as input_price', 'input_price.buy_snapshot_id', '=', 'input_latest.latest_id')
+                ->leftJoin('market_price_current as input_price', function ($join) use ($regionId) {
+                $join->on('input_price.type_id', '=', 'input_latest.type_id')
+                    ->on('input_price.buy_observed_at', '=', 'input_latest.latest_at')
+                    ->where('input_price.region_id', '=', $regionId);
+            })
                 ->whereIn('input.schematic_id', $schematicIds)
                 ->orderBy('input_type.type_name')
                 ->get([
