@@ -3,15 +3,11 @@
 @endphp
 
 @php
-    // Keep the original banners visible while a deployment is applying the
-    // header_messages migration. Once the table exists, its live rows are authoritative.
-    $headerMessages = \Illuminate\Support\Facades\Schema::hasTable('header_messages')
-        ? \Illuminate\Support\Facades\DB::table('header_messages')->where('live', 1)->orderBy('id')->get()
-        : collect([
-            (object) ['id' => 1, 'message' => 'BUYING PI AND EXPLORATION GEAR IN SLYCE SPACE — ALL SYSTEMS'],
-            (object) ['id' => 2, 'message' => 'NOW ACCEPTING: Compressed Asteriod Ore / PI / Compressed Ice / Uncompressed Gas from any BRANCH system. Other items are a work in progress.'],
-            (object) ['id' => 3, 'message' => 'EVALUATION MODE: SOME APPRAISALS MAY BE INCORRECT — WE WILL EMAIL YOU IF YOURS IS INCORRECT. SORRY FOR THE INCONVENIENCE.'],
-        ]);
+    // The database is the sole source of banner text and visibility.
+    $headerMessages = \Illuminate\Support\Facades\DB::table('header_messages')
+        ->where('live', 1)
+        ->orderBy('id')
+        ->get();
     // Preserve the three existing scrolling-line styles and animation behavior.
     $headerLineClasses = [
         1 => ['slyce-buying-banner', 'slyce-buying-banner-track'],
