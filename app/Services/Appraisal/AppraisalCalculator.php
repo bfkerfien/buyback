@@ -290,7 +290,7 @@ final class AppraisalCalculator
                 $marketPrice = $this->currentJitaPrice((int) $type->type_id, $regionId, $directDepth);
                 $unitPrice = $marketPrice['price'] ?? null;
                 $price = $marketPrice
-                    ? (object) ['source' => 'database-snapshot-jita-buy', 'observed_at' => $marketPrice['observed_at']]
+                    ? (object) ['source' => 'market-price-current-jita-buy', 'observed_at' => $marketPrice['observed_at']]
                     : null;
                 if ($unitPrice === null || $unitPrice <= 0 || !$price) {
                     $unpricedTypes[] = $item['name'] . ' (type ID ' . $type->type_id . ': no valid Jita price)';
