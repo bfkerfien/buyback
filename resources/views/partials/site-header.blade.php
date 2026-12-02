@@ -67,6 +67,7 @@
             <a href="{{ route('pi-planner.index') }}" @if(request()->routeIs('pi-planner.*')) aria-current="page" @endif>Planetary Industry</a>
             <a href="{{ route('dashboard', ['tab' => 'tab-ore-refining']) }}">Ore Refining</a>
             <a href="{{ route('dashboard', ['tab' => 'tab-marketbaiters']) }}">Marketbaiters</a>
+            <a href="{{ route('dashboard', ['tab' => 'tab-comparison']) }}" @if(request()->routeIs('dashboard') && request('tab') === 'tab-comparison') aria-current="page" @endif>Holo Comparison</a>
             <a href="{{ route('dashboard', ['tab' => 'tab-admin']) }}">Admin</a>
             <a href="{{ route('dashboard', ['tab' => 'tab-admin-tools']) }}">Admin Tools</a>
         </nav>
