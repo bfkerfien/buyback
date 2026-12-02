@@ -61,6 +61,8 @@ jobs:
         run: docker compose up -d --wait db cache
       - name: Apply migrations against MariaDB
         run: docker compose run --rm --no-deps app php artisan migrate --force
+      - name: Synchronize worker item lists
+        run: docker compose run --rm --no-deps app php artisan buyback:sync-worker-type-lists
       - name: Cache production configuration and views
         run: |
           docker compose run --rm --no-deps app php artisan config:cache
