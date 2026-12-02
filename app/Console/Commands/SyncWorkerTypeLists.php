@@ -27,7 +27,10 @@ class SyncWorkerTypeLists extends Command
             ->where(function ($query) {
                 $query->where(function ($q) {
                     $q->where('g.category_name', 'Asteroid')
-                        ->where('t.type_name', 'like', 'Compressed %');
+                        ->whereNotIn('t.type_name', [
+                            'Arisite', 'Augumene', 'Banidine', 'Flawed Gneiss', 'Geodite',
+                            'Green Arisite', 'Lyavite', 'Mercium', 'Oeryl', 'Pithix', 'Polygypsum', 'Zuthrine',
+                        ]);
                 })->orWhere(function ($q) {
                     $q->where('t.type_name', 'like', 'Compressed %')
                         ->where(function ($moon) {
