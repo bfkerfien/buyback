@@ -115,7 +115,6 @@ class DashboardController extends Controller
             : collect();
 
         $adminMetrics = $admin ? [
-            'open_jobs' => DB::table('runner_jobs')->where('status', 'open')->count(),
             'users' => DB::table('users')->count(),
         ] : [];
         $headerMessages = $admin && $activeTab === 'tab-admin' && Schema::hasTable('header_messages')
