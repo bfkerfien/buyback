@@ -13,7 +13,7 @@ class ImportMarketPrices extends Command
     protected $signature = 'buyback:import-prices {file : CSV with type_id,buy_price,sell_price columns} {--region=10000002}';
     protected $description = 'Import timestamped market price observations from CSV.';
 
-    public function handle(MarketPriceCurrentWriter $snapshotWriter): int
+    public function handle(MarketPriceCurrentWriter $currentPriceWriter): int
     {
         $path = $this->argument('file');
         if (!is_file($path) || !is_readable($path)) {
