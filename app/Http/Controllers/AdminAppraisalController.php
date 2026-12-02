@@ -17,13 +17,12 @@ class AdminAppraisalController extends Controller
 
         DB::transaction(function (): void {
             // Foreign keys cascade appraisal item and hidden-visibility rows.
-            // Runner jobs use nullOnDelete, so their operational records survive.
             DB::table('appraisal_quotes')->delete();
         });
 
         return redirect()
             ->route('dashboard', ['tab' => 'tab-admin-tools'])
-            ->with('status', "Purged {$quoteCount} appraisals and {$itemCount} appraisal item lines. Runner jobs and finance ledger entries were retained.");
+            ->with('status', "Purged {$quoteCount} appraisals and {$itemCount} appraisal item lines. Users, EVE characters, pricing rules, and market data were retained.");
     }
     public function purgeArchived(Request $request): RedirectResponse
     {
@@ -37,7 +36,7 @@ class AdminAppraisalController extends Controller
 
         DB::transaction(function () use ($archived): void {
             // Only archived quotes are removed; active and expired non-archived quotes remain.
-            // Dependent item/hidden rows cascade and runner-job references are nulled.
+            // Dependent item and hidden-visibility rows cascade.
             $archived->delete();
         });
 
