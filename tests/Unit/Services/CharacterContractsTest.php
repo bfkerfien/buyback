@@ -83,7 +83,6 @@ class CharacterContractsTest extends TestCase
         $this->assertSame([103, 100], array_column($result['contracts'], 'contract_id'));
         $this->assertSame('Issuer Two', $result['contracts'][0]['issuer_name']);
         $this->assertSame('Issuer One', $result['contracts'][1]['issuer_name']);
-        $this->assertSame('outstanding', 'outstanding');
         Http::assertSentCount(3);
     }
 
