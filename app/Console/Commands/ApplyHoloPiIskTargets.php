@@ -173,7 +173,6 @@ class ApplyHoloPiIskTargets extends Command
                     [
                         'type_name' => $row['type_name'],
                         'payout_percent' => $row['new_rate'],
-                        'updated_by' => null,
                         'created_at' => now(),
                         'updated_at' => now(),
                     ]
