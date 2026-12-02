@@ -2,7 +2,7 @@
 
 namespace App\Console\Commands;
 
-use App\Services\MarketPriceSnapshotWriter;
+use App\Services\MarketPriceCurrentWriter;
 use App\Services\JitaMarketPriceRefresher;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -349,6 +349,6 @@ class RefreshJitaPrices extends Command
             'created_at' => $now,
             'updated_at' => $now,
         ], $rows);
-        if ($records) app(MarketPriceSnapshotWriter::class)->store($records);
+        if ($records) app(MarketPriceCurrentWriter::class)->store($records);
     }
 }
