@@ -12,12 +12,11 @@ class ApplyHoloPiIskTargets extends Command
     protected $description = 'Calculate individual PI payout percentages that match known Holo 1,000-unit ISK payouts using current Jita buy snapshots.';
 
     /**
-     * Exact Holo payout values for 1,000 units. Bacteria intentionally remains
-     * 1% above Holo, matching the prior comparison decision. All other 67
-     * commodity targets match the supplied Holo benchmark exactly.
+     * Holo payout values for 1,000 units. The calculated buyback percentage is
+     * set 0.05 percentage points above Holo for every listed PI commodity.
      */
     private const TARGETS = [
-        'Bacteria' => 308746.90 * 1.01,
+        'Bacteria' => 308746.90,
         'Biocells' => 8396622.00,
         'Biofuels' => 336469.38,
         'Biomass' => 712812.55,
@@ -123,16 +122,17 @@ class ApplyHoloPiIskTargets extends Command
             // PI is appraised from the commodity's own Jita buy price.
             // Calculator line_value = unit buy price * submitted quantity.
             $grossValue = (float) $snapshot->buy_price * 1000;
-            $rate = round(((float) $targetPayout / $grossValue) * 100, 2);
+            $competitorRate = ((float) $targetPayout / $grossValue) * 100;
+            $rate = round($competitorRate + 0.05, 2);
 
             if (!is_finite($rate) || $rate <= 0 || $rate > 999.99) {
                 $this->error("Calculated rate for {$name} is outside the supported decimal(5,2) range: {$rate}%");
                 return self::FAILURE;
             }
 
-            $existing = DB::table('appraisal_pi_buy_rules')
+            $existing = DB::table('appraisal_payout_rules')
                 ->where('type_id', $item->type_id)
-                ->value('buy_percent');
+                ->value('payout_percent');
 
             $rows[] = [
                 'type_id' => (int) $item->type_id,
@@ -168,11 +168,12 @@ class ApplyHoloPiIskTargets extends Command
 
         DB::transaction(function () use ($rows): void {
             foreach ($rows as $row) {
-                DB::table('appraisal_pi_buy_rules')->updateOrInsert(
+                DB::table('appraisal_payout_rules')->updateOrInsert(
                     ['type_id' => $row['type_id']],
                     [
                         'type_name' => $row['type_name'],
-                        'buy_percent' => $row['new_rate'],
+                        'payout_percent' => $row['new_rate'],
+                        'updated_by' => null,
                         'created_at' => now(),
                         'updated_at' => now(),
                     ]
@@ -181,7 +182,7 @@ class ApplyHoloPiIskTargets extends Command
         });
 
         $this->info('Saved ' . count($rows) . ' individual PI ISK-target payout rates.');
-        $this->comment('The remaining PI commodity rates were not changed.');
+        $this->comment('All listed PI rates are now stored in appraisal_payout_rules at 0.05 percentage points above the Holo benchmark. Other item rates were not changed.');
         return self::SUCCESS;
     }
 }
