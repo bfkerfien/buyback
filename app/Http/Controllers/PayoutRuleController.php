@@ -34,14 +34,10 @@ class PayoutRuleController extends Controller
             ['type_id' => (int) $material->type_id],
             ['type_name' => $material->type_name, 'payout_percent' => round((float) $data['buy_percent'], 2), 'updated_by' => $request->user()->id, 'created_at' => now(), 'updated_at' => now()]
         );
-        foreach ([
-            'mineral_buy_depth_' . $material->type_id => (string) $data['price_depth'],
-        ] as $key => $value) {
-            DB::table('buyback_system_status')->updateOrInsert(
-                ['status_key' => $key],
-                ['status_value' => $value]
-            );
-        }
+        DB::table('market_order_depth')->updateOrInsert(
+            ['type_id' => (int) $material->type_id],
+            ['buy_depth' => (int) $data['price_depth'], 'updated_at' => now()]
+        );
 
         DB::table('audit_logs')->insert([
             'user_id' => $request->user()->id,
@@ -79,11 +75,10 @@ class PayoutRuleController extends Controller
         foreach ($rawTypes as $item) {
             DB::table('appraisal_payout_rules')->updateOrInsert(['type_id' => (int) $item->type_id], ['type_name' => $item->type_name, 'payout_percent' => round((float) $data['uncompressed_percent'], 2), 'updated_by' => $request->user()->id, 'created_at' => now(), 'updated_at' => now()]);
         }
-        $settings = ['gas_buy_depth' => (string) $data['price_depth']];
-        foreach ($settings as $key => $value) {
-            DB::table('buyback_system_status')->updateOrInsert(
-                ['status_key' => $key],
-                ['status_value' => $value]
+        foreach ($compressedTypes as $item) {
+            DB::table('market_order_depth')->updateOrInsert(
+                ['type_id' => (int) $item->type_id],
+                ['buy_depth' => (int) $data['price_depth'], 'updated_at' => now()]
             );
         }
 
@@ -138,14 +133,10 @@ class PayoutRuleController extends Controller
             ['type_id' => (int) $product->type_id],
             ['type_name' => $product->type_name, 'payout_percent' => round((float) $data['buy_percent'], 2), 'updated_by' => $request->user()->id, 'created_at' => now(), 'updated_at' => now()]
         );
-        $settings = ['ice_buy_depth_' . $product->type_id => (string) $data['price_depth']];
-
-        foreach ($settings as $key => $value) {
-            DB::table('buyback_system_status')->updateOrInsert(
-                ['status_key' => $key],
-                ['status_value' => $value]
-            );
-        }
+        DB::table('market_order_depth')->updateOrInsert(
+            ['type_id' => (int) $product->type_id],
+            ['buy_depth' => (int) $data['price_depth'], 'updated_at' => now()]
+        );
 
         DB::table('audit_logs')->insert([
             'user_id' => $request->user()->id,
