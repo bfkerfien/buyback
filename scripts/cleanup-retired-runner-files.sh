@@ -17,4 +17,3 @@ rm -f \
     database/migrations/2026_11_12_000005_make_runner_contract_ids_unique.php
 
 echo "Removed retired runner controller, verifier, and migration files."
-php artisan optimize:clear
