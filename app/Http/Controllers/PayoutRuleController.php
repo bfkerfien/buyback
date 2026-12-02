@@ -14,7 +14,7 @@ class PayoutRuleController extends Controller
         abort_unless($request->user()->isAdmin(), 403);
         $data = $request->validate([
             'type_id' => ['required', 'integer', 'min:1'],
-            'buy_percent' => ['required', 'numeric', 'min:0.01', 'max:100'],
+            'buy_percent' => ['required', 'numeric', 'min:0.01', 'max:200'],
             'price_depth' => ['required', 'integer', 'min:1', 'max:2000000000'],
         ]);
 
