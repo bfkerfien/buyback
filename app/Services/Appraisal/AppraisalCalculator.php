@@ -174,7 +174,6 @@ final class AppraisalCalculator
             $conversionRatio = null;
             $refinedLineValue = null;
             $refinedMineralDetails = [];
-            $customPayoutPercent = null;
             $customRateSource = null;
             $isIce = in_array(mb_strtolower((string) ($type->group_name ?? '')), ['ice', 'compressed ice'], true);
             $baseTypeName = str_starts_with(mb_strtolower($type->type_name), 'compressed ')
@@ -228,14 +227,10 @@ final class AppraisalCalculator
                     'observed_at' => $marketPrice['observed_at'],
                 ];
                 $lineValue = round($unitPrice * $pricingQuantity, 2);
-                $isCompressedGas = str_starts_with(mb_strtolower($type->type_name), 'compressed ');
-                $gasRateKey = $isCompressedGas
-                    ? 'gas_compressed_percent_' . (int) $type->type_id
-                    : 'gas_uncompressed_percent_' . (int) $type->type_id;
                 $valuationMode = 'gas_market';
             } elseif ($isIce && !$hasFactionIsotopeOutput) {
                 // Standard ice without faction isotope outputs is valued directly
-                // from its stored Jita buy-price snapshot, preserving its individual rate.
+                // from its stored Jita buy-price snapshot; payout rate comes from the item rule.
                 $typeId = (int) $type->type_id;
                 $depth = max(1, (int) $icePricingSettings->get('ice_buy_depth_' . $typeId, 1000));
                 $marketPrice = $this->snapshotJitaPrice($typeId, $regionId, $depth);
@@ -307,10 +302,8 @@ final class AppraisalCalculator
                         'Isogen' => 2000000, 'Nocxium' => 1000000, 'Zydrine' => 500000,
                         'Megacyte' => 500000, 'Morphite' => 45000,
                     ];
-                    // Ice refining outputs have their own admin-configured buyback
-                    // percentage and Jita depth. In particular, Heavy Water must use
-                    // ice_buy_percent_<typeId>; previously the ore-refining path
-                    // ignored that setting and always fell back to mineral pricing.
+                    // Ice refining outputs retain their own configured Jita price depth.
+                    // Their payout percentage is applied once from the submitted item's rule.
                     $isIceRefiningProduct = in_array(mb_strtolower($mineral->type_name), [
                         'heavy water',
                         'liquid ozone',
