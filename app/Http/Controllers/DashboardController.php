@@ -146,7 +146,7 @@ class DashboardController extends Controller
             ->orderByRaw("FIELD(t.type_name, 'Tritanium', 'Pyerite', 'Mexallon', 'Isogen', 'Nocxium', 'Zydrine', 'Megacyte', 'Morphite')")
             ->get(['t.type_id', 't.type_name']) : collect();
         $mineralPricingSettings = $loadAdminTools
-            ? DB::table('buyback_system_status')->where('status_key', 'like', 'mineral_buy_%')->pluck('status_value', 'status_key')
+            ? DB::table('market_order_depth')->pluck('buy_depth', 'type_id')
             : collect();
         // Moon goo settings contain only the 20 published types in the
         // dedicated Moon Materials group. Do not infer moon materials from
@@ -189,7 +189,7 @@ class DashboardController extends Controller
             ->get(['t.type_id', 't.type_name'])
             : collect();
         $icePricingSettings = $loadAdminTools
-            ? DB::table('buyback_system_status')->where('status_key', 'like', 'ice_%')->pluck('status_value', 'status_key')
+            ? DB::table('market_order_depth')->pluck('buy_depth', 'type_id')
             : collect();
         $iceProductPrices = $loadAdminTools
             ? DB::table('market_price_current as p')
@@ -207,7 +207,7 @@ class DashboardController extends Controller
             ->get(['t.type_id', 't.type_name'])
             : collect();
         $gasPricingSettings = $loadAdminTools
-            ? DB::table('buyback_system_status')->where('status_key', 'like', 'gas_%')->pluck('status_value', 'status_key')
+            ? collect(['gas_buy_depth' => (int) DB::table('market_order_depth')->whereIn('type_id', $compressedGasTypes->pluck('type_id'))->orderBy('type_id')->value('buy_depth') ?: 2000])
             : collect();
 
         $appraisalPayoutRules = $loadAdminTools ? DB::table('appraisal_payout_rules')->get()->keyBy('type_id') : collect();
