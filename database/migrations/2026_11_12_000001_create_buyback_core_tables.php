@@ -55,40 +55,10 @@ return new class extends Migration {
             $table->timestamps();
             $table->index(['type_id', 'region_id', 'observed_at']);
         });
-
-        Schema::create('runner_jobs', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('appraisal_quote_id')->nullable()->constrained()->nullOnDelete();
-            $table->foreignId('runner_character_id')->nullable()->constrained('eve_characters')->nullOnDelete();
-            $table->string('status', 24)->default('open')->index();
-            $table->string('origin')->nullable();
-            $table->string('destination')->nullable();
-            $table->unsignedBigInteger('contract_id')->nullable()->index();
-            $table->decimal('reward_isk', 20, 2)->default(0);
-            $table->timestamp('accepted_at')->nullable();
-            $table->timestamp('delivered_at')->nullable();
-            $table->json('verification_data')->nullable();
-            $table->timestamps();
-        });
-
-        Schema::create('ledger_entries', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('eve_character_id')->nullable()->constrained('eve_characters')->nullOnDelete();
-            $table->string('entry_type', 32)->index();
-            $table->string('source_type', 64);
-            $table->unsignedBigInteger('source_id')->nullable();
-            $table->decimal('amount_isk', 20, 2);
-            $table->string('idempotency_key', 128)->unique();
-            $table->json('metadata')->nullable();
-            $table->timestamp('posted_at')->index();
-            $table->timestamps();
-        });
-    }
+}
 
     public function down(): void
     {
-        Schema::dropIfExists('ledger_entries');
-        Schema::dropIfExists('runner_jobs');
         Schema::dropIfExists('market_price_snapshots');
         Schema::dropIfExists('appraisal_quote_items');
         Schema::dropIfExists('appraisal_quotes');
