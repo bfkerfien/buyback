@@ -51,7 +51,7 @@ fi
 printf '\nApplying database migrations before starting application traffic...\n'
 docker compose run --rm --no-deps app php artisan migrate --force
 
-printf '\\nSynchronizing dedicated worker item lists...\\n'
+printf '\nSynchronizing dedicated worker item lists...\n'
 docker compose run --rm --no-deps app php artisan buyback:sync-worker-type-lists
 
 printf '\nVerifying the scrolling-header database table...\n'
