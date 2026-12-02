@@ -7,7 +7,6 @@ use App\Http\Controllers\AdminAppraisalController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EveSsoController;
 use App\Http\Controllers\HeaderMessageController;
-use App\Http\Controllers\OperationsController;
 use App\Http\Controllers\OreValueController;
 use App\Http\Controllers\PayoutRuleController;
 use App\Http\Controllers\PiPlannerController;
@@ -44,7 +43,4 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::post('/admin/gas-pricing', [PayoutRuleController::class, 'storeGasPricing'])->middleware('admin')->name('admin.gas-pricing.store');
     Route::post('/admin/appraisal-ore-rules', [PayoutRuleController::class, 'storeOre'])->middleware('admin')->name('admin.appraisal-ore-rules.store');
     Route::delete('/admin/appraisal-ore-rules/{typeId}', [PayoutRuleController::class, 'destroyOre'])->middleware('admin')->whereNumber('typeId')->name('admin.appraisal-ore-rules.destroy');
-    Route::post('/runner/jobs', [OperationsController::class, 'createJob'])->middleware('admin')->name('runner.jobs.create');
-    Route::post('/runner/jobs/{job}/accept', [OperationsController::class, 'acceptJob'])->whereNumber('job')->name('runner.jobs.accept');
-    Route::post('/runner/jobs/{job}/deliver', [OperationsController::class, 'deliverJob'])->whereNumber('job')->name('runner.jobs.deliver');
 });
