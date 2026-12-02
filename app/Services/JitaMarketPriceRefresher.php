@@ -39,7 +39,7 @@ final class JitaMarketPriceRefresher
         foreach ($typeIds as $typeId) {
             try {
                 // An empty but successful order-book response is also a null
-                // depth result and must be counted by MarketPriceSnapshotWriter.
+                // depth result and must be counted by MarketPriceCurrentWriter.
                 $orders = $this->fetchTypeOrders($typeId);
                 $depth = max(1, (int) ($depthsByType[$typeId] ?? 1));
                 $buyOrders = array_values(array_filter($orders, fn (array $order) => $order['is_buy_order']));
