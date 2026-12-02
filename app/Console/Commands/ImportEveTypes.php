@@ -33,10 +33,24 @@ class ImportEveTypes extends Command
             $volume = $row['volume'] ?? null;
             $portionSize = $row['portionSize'] ?? $row['portion_size'] ?? 1;
             $batch[] = ['type_id'=>(int)$id,'type_name'=>trim($name),'volume'=>is_numeric($volume)?(float)$volume:null,'published'=>true,'group_id'=>is_numeric($groupId)?(int)$groupId:null,'portion_size'=>is_numeric($portionSize)?max(1,(int)$portionSize):1,'created_at'=>$now,'updated_at'=>$now];
-            if (count($batch) >= 1000) { DB::table('eve_item_types')->upsert($batch,['type_id'],['type_name','volume','published','group_id','portion_size','updated_at']); $imported += count($batch); $batch=[]; $this->output->write('.'); }
+            if (count($batch) >= 1000) {
+                DB::table('eve_item_types')->upsert($batch,['type_id'],['type_name','volume','published','group_id','portion_size','updated_at']);
+                DB::table('market_order_depth')->insertOrIgnore(array_map(fn ($type) => [
+                    'type_id' => $type['type_id'], 'buy_depth' => 2000,
+                    'created_at' => $now, 'updated_at' => $now,
+                ], $batch));
+                $imported += count($batch); $batch=[]; $this->output->write('.');
+            }
         }
         fclose($handle);
-        if ($batch) { DB::table('eve_item_types')->upsert($batch,['type_id'],['type_name','published','group_id','updated_at']); $imported += count($batch); }
+        if ($batch) {
+            DB::table('eve_item_types')->upsert($batch,['type_id'],['type_name','published','group_id','updated_at']);
+            DB::table('market_order_depth')->insertOrIgnore(array_map(fn ($type) => [
+                'type_id' => $type['type_id'], 'buy_depth' => 2000,
+                'created_at' => $now, 'updated_at' => $now,
+            ], $batch));
+            $imported += count($batch);
+        }
         $this->newLine(); $this->info("Imported or updated {$imported} published EVE item types.");
         return self::SUCCESS;
     }
