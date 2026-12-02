@@ -13,7 +13,7 @@ final class AppraisalCalculator
     {
     }
 
-    public function calculate(array $parsedItems, ?string $requiredCategoryName = null, ?float $fixedPayoutPercent = null, bool $ignoreNonMatching = false): array
+    public function calculate(array $parsedItems, ?string $requiredCategoryName = null, bool $ignoreNonMatching = false): array
     {
         // Mission-only ores and special variants are never accepted for buyback.
         $parsedItems = array_values(array_filter(
