@@ -46,8 +46,8 @@ class AppraisalController extends Controller
         }
 
         // EVE SDE category "Ship" is authoritative. Modules, rigs, cargo, and other
-        // non-hull entries are skipped; valid hulls are paid at a fixed 80% rate.
-        $result = $calculator->calculate($items, 'Ship', 80.0, true);
+        // non-hull entries are skipped; each hull uses its appraisal_payout_rules rate.
+        $result = $calculator->calculate($items, 'Ship', true);
         return $this->saveQuote($request, $validated, $result, 'ship');
     }
 

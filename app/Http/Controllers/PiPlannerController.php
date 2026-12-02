@@ -145,7 +145,7 @@ class PiPlannerController extends Controller
             'p2-p3' => ['input_group_id' => 1034, 'input_group_name' => 'P2'],
             'p3-p4' => ['input_group_id' => 1040, 'input_group_name' => 'P3'],
         ];
-        $savedPiRules = DB::table('appraisal_pi_buy_rules')->get()->keyBy('type_id');
+        $savedPiRules = DB::table('appraisal_payout_rules')->get()->keyBy('type_id');
         $tierBuyTargets = [];
 
         foreach ($stageTargetConfig as $stageKey => $config) {
@@ -206,7 +206,7 @@ class PiPlannerController extends Controller
             $tierBuyTargets[$stageKey] = collect(array_values($targets))
                 ->map(function ($item) use ($savedPiRules) {
                     $rule = $savedPiRules->get($item['type_id']);
-                    $item['saved_percent'] = $rule ? (float) $rule->buy_percent : null;
+                    $item['saved_percent'] = $rule ? (float) $rule->payout_percent : null;
                     $item['is_set'] = $rule !== null;
                     $item['can_set'] = $item['target_complete'] && $item['lowest_percent'] !== null;
                     return $item;
@@ -234,11 +234,12 @@ class PiPlannerController extends Controller
             ->first(['item.type_id', 'item.type_name']);
         abort_unless($item, 404);
 
-        DB::table('appraisal_pi_buy_rules')->updateOrInsert(
+        DB::table('appraisal_payout_rules')->updateOrInsert(
             ['type_id' => (int) $item->type_id],
             [
                 'type_name' => $item->type_name,
-                'buy_percent' => round((float) $data['buy_percent'], 2),
+                'payout_percent' => round((float) $data['buy_percent'], 2),
+                'updated_by' => $request->user()->id,
                 'created_at' => now(),
                 'updated_at' => now(),
             ]
