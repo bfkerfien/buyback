@@ -5,6 +5,9 @@ cd "$(dirname "$0")"
 
 fail() { printf 'ERROR: %s\n' "$1" >&2; exit 1; }
 
+git switch main || fail "Could not switch the deployment checkout to main."
+git pull --ff-only || fail "Could not fast-forward main. Resolve local server changes before deploying."
+
 [[ -f .env ]] || fail "Missing .env. Copy .env.example to .env and configure it first."
 chmod 600 .env
 command -v docker >/dev/null 2>&1 || fail "Docker is not installed or not on PATH."

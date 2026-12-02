@@ -32,11 +32,10 @@ Prerequisites: Docker Engine with Compose v2, an existing external Docker networ
 2. Copy \`.env.example\` to \`.env\`.
 3. Set \`APP_URL\`, \`BUYBACK_DOMAIN\`, \`DB_PASSWORD\`, \`DB_ROOT_PASSWORD\`, EVE SSO values, admin character ID, and EVE User-Agent contact. Use unique random database passwords. Leave \`APP_KEY=\` blank; the deployment script generates and saves it.
 4. Ensure the EVE developer application callback matches \`EVE_CALLBACK_URL\`.
-5. Run the deployment script:
+5. Run the deployment script. It switches to main and fast-forward pulls its configured upstream before deploying:
 
 \`\`\`bash
-cd /opt/buyback
-bash deploy.sh
+bash /opt/buyback/deploy.sh
 \`\`\`
 
 The script validates required production settings, checks the Traefik network, builds the PHP-FPM and Nginx images, starts MariaDB and Redis, generates an APP_KEY if missing, starts the services with **one general queue worker**, a dedicated **worker_pi** that reads enabled type IDs from `worker_pi` every 10 minutes, a dedicated **worker_general** that reads enabled type IDs from `worker_general` every 20 minutes, a dedicated **worker_ore** that reads asteroid ore, moon ore, ice, mineral, and ice-refining product IDs from `worker_ore` every 20 minutes, and the separate Laravel scheduler. worker_ore refreshes those Jita buy prices, calculates per-unit refined ore/ice values using the 90.628% maximum-yield refining profile, and writes them to `market_price_current` under the separate `worker-ore-refined-value` source. Raw mineral and ice-product prices remain ordinary ESI Jita buy observations. The appraisal engine reads the worker-produced ore/ice value, applies `appraisal_payout_rules`, deducts shipping at 350 ISK/m³, and multiplies by the appraised quantity; it performs no refining calculations. All workers use `market_order_depth` for their market-price refreshes. The deployment script applies migrations and synchronizes worker lists before starting services; it does not delete volumes or reset the database. Verify `worker_pi`, `worker_general`, `worker_ore`, and `scheduler` with `docker compose ps`. The deployment script applies migrations and synchronizes the worker lists before starting traffic; it does not delete volumes or reset the database. Verify the queue worker, `worker_pi`, `worker_general`, and `scheduler` with `docker compose ps`.
@@ -77,9 +76,7 @@ Check the service at \`https://YOUR-BUYBACK-HOST/health\`. Sign in using the con
 For code updates after initial deployment:
 
 \`\`\`bash
-cd /opt/buyback
-git pull origin main
-bash deploy.sh
+bash /opt/buyback/deploy.sh
 \`\`\`
 
 ## Operational boundaries
