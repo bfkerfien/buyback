@@ -2,7 +2,7 @@
 
 namespace App\Console\Commands;
 
-use App\Services\MarketPriceSnapshotWriter;
+use App\Services\MarketPriceCurrentWriter;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -13,7 +13,7 @@ class ImportMarketPrices extends Command
     protected $signature = 'buyback:import-prices {file : CSV with type_id,buy_price,sell_price columns} {--region=10000002}';
     protected $description = 'Import timestamped market price observations from CSV.';
 
-    public function handle(MarketPriceSnapshotWriter $snapshotWriter): int
+    public function handle(MarketPriceCurrentWriter $snapshotWriter): int
     {
         $path = $this->argument('file');
         if (!is_file($path) || !is_readable($path)) {
