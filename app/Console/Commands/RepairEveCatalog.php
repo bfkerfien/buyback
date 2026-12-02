@@ -59,6 +59,14 @@ class RepairEveCatalog extends Command
             $this->warn('planetSchematics.jsonl was not found; PI profitability recipes have not been imported yet.');
         }
 
+        $this->info('Synchronizing dedicated worker item lists...');
+        $exit = Artisan::call('buyback:sync-worker-type-lists');
+        $this->output->write(Artisan::output());
+        if ($exit !== self::SUCCESS) {
+            $this->error('Worker item-list synchronization failed.');
+            return self::FAILURE;
+        }
+
         $typeCount = DB::table('eve_item_types')->where('published', true)->count();
         $groupCount = DB::table('eve_item_groups')->count();
         $veldspar = DB::table('eve_item_types')->where('type_id', 1230)->value('type_name');
