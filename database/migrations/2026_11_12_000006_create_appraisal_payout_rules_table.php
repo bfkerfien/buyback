@@ -9,8 +9,10 @@ return new class extends Migration {
     {
         Schema::create('appraisal_payout_rules', function (Blueprint $table) {
             $table->id();
-            $table->unsignedBigInteger('category_id')->unique();
-            $table->string('category_name', 120);
+            $table->unsignedBigInteger('type_id')->unique();
+            $table->string('type_name', 255);
+            $table->unsignedBigInteger('updated_by')->nullable();
+            $table->index('type_name');
             $table->decimal('payout_percent', 5, 2);
             $table->timestamps();
         });
