@@ -15,7 +15,17 @@ class DashboardController extends Controller
     {
         $user = $request->user();
         $admin = $user->isAdmin();
-        $activeTab = $request->query('tab', 'tab-appraisals');
+        $availableTabs = ['tab-appraisals', 'tab-contracts', 'tab-how-to'];
+        if ($admin) {
+            $availableTabs = array_merge($availableTabs, [
+                'tab-admin', 'tab-admin-tools', 'tab-ore-refining',
+                'tab-admin-contracts', 'tab-marketbaiters',
+            ]);
+        }
+        $requestedTab = $request->query('tab', 'tab-appraisals');
+        $activeTab = in_array($requestedTab, $availableTabs, true)
+            ? $requestedTab
+            : 'tab-appraisals';
         // The dashboard is tabbed client-side, but each request should fetch
         // only the data required by the selected tab.
         $loadAdminQueue = $admin && $activeTab === 'tab-admin';
@@ -262,7 +272,7 @@ class DashboardController extends Controller
         $appraisalPayoutRules = $loadAdminTools ? DB::table('appraisal_payout_rules')->get()->keyBy('type_id') : collect();
         $uncompressedGasNames = $compressedGasTypes->map(fn ($item) => preg_replace('/^Compressed /i', '', $item->type_name))->all();
         $uncompressedGasTypes = $loadAdminTools ? DB::table('eve_item_types')->where('published', true)->whereIn('type_name', $uncompressedGasNames)->get(['type_id', 'type_name']) : collect();
-        return view('dashboard', compact('user', 'accountAppraisals', 'contractCharacter', 'myEveContracts', 'contractBoardStatus', 'contractBoardMessage', 'quotes', 'expiredQuotes', 'archivedQuotes', 'adminQuotes', 'adminAppraisalItems', 'admin', 'adminMetrics', 'lastJitaPriceRefreshAt', 'lastJitaPriceRefreshCount', 'catalogPublishedTypeCount', 'oreTypes', 'mineralTypes', 'mineralPricingSettings', 'moonMineralTypes', 'iceTypes', 'iceProductTypes', 'icePricingSettings', 'iceProductPrices', 'compressedGasTypes', 'gasPricingSettings', 'appraisalPayoutRules', 'uncompressedGasTypes', 'banners', 'adminContractCharacter', 'adminContracts', 'adminContractStatus', 'adminContractMessage'));
+        return view('dashboard', compact('user', 'accountAppraisals', 'contractCharacter', 'myEveContracts', 'contractBoardStatus', 'contractBoardMessage', 'quotes', 'expiredQuotes', 'archivedQuotes', 'adminQuotes', 'adminAppraisalItems', 'admin', 'adminMetrics', 'lastJitaPriceRefreshAt', 'lastJitaPriceRefreshCount', 'catalogPublishedTypeCount', 'oreTypes', 'mineralTypes', 'mineralPricingSettings', 'moonMineralTypes', 'iceTypes', 'iceProductTypes', 'icePricingSettings', 'iceProductPrices', 'compressedGasTypes', 'gasPricingSettings', 'appraisalPayoutRules', 'uncompressedGasTypes', 'banners', 'adminContractCharacter', 'adminContracts', 'adminContractStatus', 'adminContractMessage', 'activeTab'));
     }
 
 

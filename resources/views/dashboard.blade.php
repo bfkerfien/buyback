@@ -34,7 +34,7 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 @if(session('status'))<p class="success">{{ session('status') }}</p>@endif
 @if($errors->any())<div class="panel">{{ $errors->first() }}</div>@endif
 
-<section class="tab-panel active" id="tab-appraisals" role="tabpanel">
+<section class="tab-panel{{ $activeTab === 'tab-appraisals' ? ' active' : '' }}" id="tab-appraisals" role="tabpanel" @if($activeTab !== 'tab-appraisals') hidden @endif>
 <section class="panel">
 <h2>Buyback instructions</h2>
 <ol style="color:#c5dbe0;line-height:1.9;padding-left:24px;margin:0">
@@ -52,7 +52,7 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 <p class="muted">Quotes are estimates, not accepted contracts or completed payouts. Unrecognized or unpriced items are reported rather than silently valued at zero.</p>
 </section>
 </section>
-<section class="tab-panel" id="tab-contracts" role="tabpanel" hidden>
+<section class="tab-panel{{ $activeTab === 'tab-contracts' ? ' active' : '' }}" id="tab-contracts" role="tabpanel" @if($activeTab !== 'tab-contracts') hidden @endif>
 <section class="panel">
 <h2>Latest 10 account appraisals</h2>
 <p class="muted">Recent appraisals submitted by any EVE character linked to this Buyback account. Deleting an appraisal permanently removes its quote and item details.</p>
@@ -102,7 +102,7 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 @endif</section>
 </section>
 @if($admin)
-<section class="tab-panel" id="tab-admin" role="tabpanel" hidden>
+<section class="tab-panel{{ $activeTab === 'tab-admin' ? ' active' : '' }}" id="tab-admin" role="tabpanel" @if($activeTab !== 'tab-admin') hidden @endif>
 <section class="panel">
 <h2>Three scrolling header banners</h2>
 <p class="muted">Each row controls one header banner. Position determines its order and style. Active = 1 displays the banner; Active = 0 hides only that banner.</p>
@@ -160,7 +160,7 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 
 
 </section>
-<section class="tab-panel" id="tab-admin-tools" role="tabpanel" hidden>
+<section class="tab-panel{{ $activeTab === 'tab-admin-tools' ? ' active' : '' }}" id="tab-admin-tools" role="tabpanel" @if($activeTab !== 'tab-admin-tools') hidden @endif>
 <section class="panel" id="pricing-lookup" data-url-prefix="{{ url('/admin/pricing-lookup') }}">
 <h2>Depth lookup</h2>
 <p class="muted">Search for an item, review its current Jita depth and buyback percentage, then save either setting without leaving the selection.</p>
@@ -266,12 +266,12 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 </div></details>
 </section>
 </section>
-<section class="tab-panel" id="tab-ore-refining" role="tabpanel" hidden>
+<section class="tab-panel{{ $activeTab === 'tab-ore-refining' ? ' active' : '' }}" id="tab-ore-refining" role="tabpanel" @if($activeTab !== 'tab-ore-refining') hidden @endif>
 <iframe title="Ore Refining Comparison" src="{{ route('ore-values.index') }}" loading="lazy" style="display:block;width:100%;height:1900px;border:0;border-radius:12px;background:#060d13"></iframe>
 </section>
 @endif
 @if($admin)
-<section class="tab-panel" id="tab-admin-contracts" role="tabpanel" hidden>
+<section class="tab-panel{{ $activeTab === 'tab-admin-contracts' ? ' active' : '' }}" id="tab-admin-contracts" role="tabpanel" @if($activeTab !== 'tab-admin-contracts') hidden @endif>
 <section class="panel">
 <h2>Outstanding contracts issued to My Eve Online</h2>
 @if($adminContractCharacter)
@@ -315,7 +315,7 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 @endif
 </section>
 </section>
-<section class="tab-panel" id="tab-marketbaiters" role="tabpanel" hidden>
+<section class="tab-panel{{ $activeTab === 'tab-marketbaiters' ? ' active' : '' }}" id="tab-marketbaiters" role="tabpanel" @if($activeTab !== 'tab-marketbaiters') hidden @endif>
 <section class="panel">
 <h2>Comparison Tool</h2>
 <h3>Prepare a 1,500-unit compressed ore and ice manifest</h3>
@@ -339,7 +339,7 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 </section>
 @endif
 
-<section class="tab-panel" id="tab-how-to" role="tabpanel" hidden>
+<section class="tab-panel{{ $activeTab === 'tab-how-to' ? ' active' : '' }}" id="tab-how-to" role="tabpanel" @if($activeTab !== 'tab-how-to') hidden @endif>
 <section class="panel">
 <h2>How to sell items through EveBuyback</h2>
 <p style="color:#c5dbe0;line-height:1.8">Use the appraisal process first. An appraisal is a price estimate for review; it is not an accepted sale, a contract, or confirmation that payment has been made.</p>
