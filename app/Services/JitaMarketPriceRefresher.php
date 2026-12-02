@@ -15,16 +15,6 @@ final class JitaMarketPriceRefresher
             return;
         }
 
-        $regionId = (string) config('buyback.region_id', '10000002');
-        $now = now();
-        DB::table('market_price_watchlist')->insertOrIgnore(array_map(fn (int $typeId) => [
-            'region_id' => $regionId,
-            'type_id' => $typeId,
-            'added_at' => $now,
-            'created_at' => $now,
-            'updated_at' => $now,
-        ], $typeIds));
-
         // Appraisals must never rely on a previously cached market price.
         // Fetch a fresh Jita IV - Moon 4 order book for every required type
         // before the calculator reads the current-price table.
@@ -65,7 +55,7 @@ final class JitaMarketPriceRefresher
                 $buy = self::buyPriceAtDepth($buyOrders, $depth);
 
                 $now = now();
-                app(MarketPriceSnapshotWriter::class)->store([[
+                app(MarketPriceCurrentWriter::class)->store([[
                     'type_id' => $typeId,
                     'region_id' => (string) config('buyback.region_id', '10000002'),
                     'source' => 'esi-jita-4-4-depth-' . $depth,
