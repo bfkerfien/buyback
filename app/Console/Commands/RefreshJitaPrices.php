@@ -37,7 +37,7 @@ class RefreshJitaPrices extends Command
             }
 
             return $this->refreshTypeIds(
-                $this->workerOneRefreshTypeIds(),
+                $this->workerGeneralRefreshTypeIds(),
                 'worker_general 20-minute market watchlist',
                 $refresher
             );
