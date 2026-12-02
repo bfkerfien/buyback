@@ -107,6 +107,13 @@ class ImportPlanetSchematics extends Command
             }
         });
 
+        $syncExit = Artisan::call('buyback:sync-worker-type-lists');
+        $this->output->write(Artisan::output());
+        if ($syncExit !== self::SUCCESS) {
+            $this->error('PI schematic import succeeded, but worker item-list synchronization failed.');
+            return self::FAILURE;
+        }
+
         $this->info('Imported ' . count($schematics) . ' PI schematics and ' . count($inputs) . ' input mappings.');
         $this->comment("Skipped {$skipped} invalid or incomplete schematic rows.");
         return self::SUCCESS;
