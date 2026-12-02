@@ -117,6 +117,9 @@ class DashboardController extends Controller
             'open_jobs' => DB::table('runner_jobs')->where('status', 'open')->count(),
             'users' => DB::table('users')->count(),
         ] : [];
+        $headerMessages = $admin && $activeTab === 'tab-admin'
+            ? DB::table('header_messages')->orderBy('id')->get()
+            : collect();
         $priceRefreshStatus = $loadAdminQueue
             ? DB::table('buyback_system_status')
                 ->whereIn('status_key', ['jita_full_refresh_at', 'jita_full_refresh_items'])
@@ -211,7 +214,7 @@ class DashboardController extends Controller
         $appraisalPayoutRules = $loadAdminTools ? DB::table('appraisal_payout_rules')->get()->keyBy('type_id') : collect();
         $uncompressedGasNames = $compressedGasTypes->map(fn ($item) => preg_replace('/^Compressed /i', '', $item->type_name))->all();
         $uncompressedGasTypes = $loadAdminTools ? DB::table('eve_item_types')->where('published', true)->whereIn('type_name', $uncompressedGasNames)->get(['type_id', 'type_name']) : collect();
-        return view('dashboard', compact('user', 'accountAppraisals', 'contractCharacter', 'myEveContracts', 'contractBoardStatus', 'contractBoardMessage', 'quotes', 'expiredQuotes', 'archivedQuotes', 'adminQuotes', 'adminAppraisalItems', 'admin', 'adminMetrics', 'lastJitaPriceRefreshAt', 'lastJitaPriceRefreshCount', 'catalogPublishedTypeCount', 'oreTypes', 'mineralTypes', 'mineralPricingSettings', 'moonMineralTypes', 'iceTypes', 'iceProductTypes', 'icePricingSettings', 'iceProductPrices', 'compressedGasTypes', 'gasPricingSettings', 'appraisalPayoutRules', 'uncompressedGasTypes'));
+        return view('dashboard', compact('user', 'accountAppraisals', 'contractCharacter', 'myEveContracts', 'contractBoardStatus', 'contractBoardMessage', 'quotes', 'expiredQuotes', 'archivedQuotes', 'adminQuotes', 'adminAppraisalItems', 'admin', 'adminMetrics', 'lastJitaPriceRefreshAt', 'lastJitaPriceRefreshCount', 'catalogPublishedTypeCount', 'oreTypes', 'mineralTypes', 'mineralPricingSettings', 'moonMineralTypes', 'iceTypes', 'iceProductTypes', 'icePricingSettings', 'iceProductPrices', 'compressedGasTypes', 'gasPricingSettings', 'appraisalPayoutRules', 'uncompressedGasTypes', 'headerMessages'));
     }
 
 
