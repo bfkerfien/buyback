@@ -36,6 +36,10 @@ return new class extends Migration {
             $table->timestamp('observed_at')->index();
             $table->timestamps();
             $table->index(['type_id', 'region_id', 'observed_at']);
+            $table->index(
+                ['region_id', 'type_id', 'id', 'buy_price'],
+                'market_price_latest_buy_lookup_idx'
+            );
         });
 
         Schema::create('market_order_book_snapshots', function (Blueprint $table) {
