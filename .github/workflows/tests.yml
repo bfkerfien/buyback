@@ -53,7 +53,15 @@ jobs:
       - name: Apply migrations for feature tests
         run: php artisan migrate --force
       - name: Check deployment script syntax
-        run: bash -n deploy.sh
+        run: bash -n deploy.sh && bash -n deploy-button.sh
+      - name: Check deploy button rejects arbitrary remote commands
+        run: |
+          set +e
+          output="$(SSH_ORIGINAL_COMMAND='echo unsafe' bash deploy-button.sh 2>&1)"
+          status=$?
+          set -e
+          test "$status" -ne 0
+          test "$output" = 'ERROR=Only deploy start and status requests are allowed.'
       - name: Check PHP syntax
         run: |
           find app bootstrap config database routes tests -type f -name '*.php' -print0 | xargs -0 -n1 php -l
@@ -72,6 +80,7 @@ jobs:
       - name: Configure CI environment
         run: |
           cp .env.example .env
+          touch .deploy.env
           sed -i 's/^APP_KEY=$/APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=/' .env
       - name: Validate Compose configuration
         run: docker compose config --quiet

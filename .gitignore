@@ -16,3 +16,7 @@
 
 /data/*
 !/data/.gitkeep
+/.deploy.env
+/.deploy.env.*
+/.deploy-button/
+/.deploy-state/

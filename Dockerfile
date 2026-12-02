@@ -8,7 +8,7 @@ RUN composer dump-autoload --no-dev --classmap-authoritative --no-scripts
 
 FROM php:8.3-fpm-alpine
 WORKDIR /var/www/html
-RUN apk add --no-cache icu-libs libzip oniguruma \
+RUN apk add --no-cache icu-libs libzip oniguruma openssh-client \
     && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS icu-dev libzip-dev oniguruma-dev \
     && docker-php-ext-install intl mbstring opcache pcntl pdo_mysql zip \
     && apk del .build-deps

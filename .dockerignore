@@ -11,5 +11,9 @@ storage/framework/views/*
 tests
 
 /data
+/.deploy.env
+/.deploy.env.*
+/.deploy-button
+/.deploy-state
 /vendor
 /node_modules

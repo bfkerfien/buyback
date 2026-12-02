@@ -14,6 +14,80 @@ command -v docker >/dev/null 2>&1 || fail "Docker is not installed or not on PAT
 docker compose version >/dev/null 2>&1 || fail "Docker Compose v2 is required."
 docker network inspect traefik >/dev/null 2>&1 || fail "The external Docker network 'traefik' does not exist."
 
+touch .deploy.env
+chmod 600 .deploy.env
+
+prepare_deploy_button_ssh() {
+    local key_dir="$PWD/.deploy-button"
+    local key_file="$key_dir/id_ed25519"
+    local host_key_file=''
+    local host_key_type=''
+    local host_key_data=''
+    local public_key=''
+    local authorized_keys=''
+    local authorized_line=''
+    local temporary_env=''
+    local ssh_port=22
+    local host_key_target='host.docker.internal'
+
+    command -v ssh-keygen >/dev/null 2>&1 || return 1
+    [[ -n "${HOME:-}" ]] || return 1
+    install -d -m 700 "$key_dir" "$HOME/.ssh" || return 1
+
+    if [[ ! -s "$key_file" ]]; then
+        ssh-keygen -q -t ed25519 -N '' -C buyback-admin-deploy -f "$key_file" || return 1
+    fi
+    [[ -s "$key_file" ]] || return 1
+    chmod 600 "$key_file" || return 1
+    if [[ ! -s "$key_file.pub" ]]; then
+        ssh-keygen -y -f "$key_file" > "$key_file.pub" || return 1
+    fi
+    public_key="$(cat "$key_file.pub")"
+
+    for candidate in /etc/ssh/ssh_host_ed25519_key.pub /etc/ssh/ssh_host_ecdsa_key.pub /etc/ssh/ssh_host_rsa_key.pub; do
+        if [[ -r "$candidate" ]]; then
+            host_key_file="$candidate"
+            break
+        fi
+    done
+    [[ -n "$host_key_file" ]] || return 1
+    read -r host_key_type host_key_data _ < "$host_key_file"
+    [[ -n "$host_key_type" && -n "$host_key_data" ]] || return 1
+
+    authorized_keys="$HOME/.ssh/authorized_keys"
+    touch "$authorized_keys" || return 1
+    chmod 600 "$authorized_keys" || return 1
+    authorized_line="command=\"$PWD/deploy-button.sh\",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty,no-user-rc $public_key"
+    if ! grep -Fqx "$authorized_line" "$authorized_keys"; then
+        printf '%s\n' "$authorized_line" >> "$authorized_keys" || return 1
+    fi
+
+    if [[ -n "${SSH_CONNECTION:-}" ]]; then
+        read -r _ _ _ ssh_port <<< "$SSH_CONNECTION"
+        [[ "$ssh_port" =~ ^[0-9]+$ ]] || ssh_port=22
+    fi
+    if [[ "$ssh_port" != '22' ]]; then
+        host_key_target="[$host_key_target]:$ssh_port"
+    fi
+
+    temporary_env="$(mktemp .deploy.env.XXXXXX)" || return 1
+    {
+        printf 'DEPLOY_SSH_HOST=host.docker.internal\n'
+        printf 'DEPLOY_SSH_PORT=%s\n' "$ssh_port"
+        printf 'DEPLOY_SSH_USER=%s\n' "$(id -un)"
+        printf 'DEPLOY_SSH_PRIVATE_KEY_B64=%s\n' "$(base64 < "$key_file" | tr -d '\r\n')"
+        printf 'DEPLOY_SSH_KNOWN_HOSTS_B64=%s\n' "$(printf '%s %s %s\n' "$host_key_target" "$host_key_type" "$host_key_data" | base64 | tr -d '\r\n')"
+    } > "$temporary_env" || { rm -f "$temporary_env"; return 1; }
+    chmod 600 "$temporary_env" || { rm -f "$temporary_env"; return 1; }
+    mv -f "$temporary_env" .deploy.env || return 1
+}
+
+if prepare_deploy_button_ssh; then
+    printf '\nRestricted SSH access for the admin Deploy button is ready.\n'
+else
+    printf '\nWARNING: Could not configure the admin Deploy button SSH key. The regular deployment will continue, but the button will report that SSH is not configured.\n'
+fi
+
 grep -Eq '^APP_ENV=production$' .env || fail "Set APP_ENV=production in .env."
 grep -Eq '^APP_DEBUG=false$' .env || fail "Set APP_DEBUG=false in .env."
 grep -Eq '^APP_URL=https://[^[:space:]]+$' .env || fail "Set APP_URL to the public HTTPS URL."

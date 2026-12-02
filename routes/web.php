@@ -3,6 +3,7 @@
 use App\Http\Controllers\AppraisalController;
 use App\Http\Controllers\AppraisalComparisonController;
 use App\Http\Controllers\AdminPricingLookupController;
+use App\Http\Controllers\AdminDeploymentController;
 use App\Http\Controllers\AppraisalVisibilityController;
 use App\Http\Controllers\AdminAppraisalController;
 use App\Http\Controllers\DashboardController;
@@ -35,6 +36,8 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::post('/admin/banners/{position}', [BannerController::class, 'update'])->middleware('admin')->whereNumber('position')->name('admin.banners.update');
     Route::post('/admin/appraisals/purge', [AdminAppraisalController::class, 'purge'])->middleware('admin')->name('admin.appraisals.purge');
     Route::post('/admin/appraisals/purge-archived', [AdminAppraisalController::class, 'purgeArchived'])->middleware('admin')->name('admin.appraisals.purge-archived');
+    Route::post('/admin/deploy', [AdminDeploymentController::class, 'start'])->middleware(['admin', 'throttle:1,1'])->name('admin.deploy.start');
+    Route::get('/admin/deploy/status/{runId?}', [AdminDeploymentController::class, 'status'])->middleware(['admin', 'throttle:30,1'])->where('runId', '[0-9]{8}T[0-9]{6}Z-[0-9]+')->name('admin.deploy.status');
     Route::post('/admin/appraisal-comparison', [AppraisalComparisonController::class, 'compare'])->middleware('admin')->name('admin.appraisal-comparison');
     Route::post('/admin/appraisal-comparison/save-item', [AppraisalComparisonController::class, 'saveItemPayout'])->middleware('admin')->name('admin.appraisal-comparison.save-item');
     Route::get('/admin/pricing-lookup/search', [AdminPricingLookupController::class, 'search'])->middleware('admin')->name('admin.pricing-lookup.search');
