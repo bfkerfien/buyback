@@ -1,9 +1,9 @@
 <?php
 
-namespace App\Services;
+namespace App\\Services;
 
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
+use Illuminate\\Support\\Facades\\DB;
+use Illuminate\\Support\\Facades\\Http;
 use Throwable;
 
 final class JitaMarketPriceRefresher
@@ -30,7 +30,7 @@ final class JitaMarketPriceRefresher
         // before the calculator reads the current-price table.
         $result = $this->refreshTypes($typeIds, $depthsByType);
         if ($result['saved'] !== count($typeIds) || $result['failed'] > 0) {
-            throw new \RuntimeException(
+            throw new \\RuntimeException(
                 'Could not refresh current Jita market prices for every appraisal item. '
                 . $result['saved'] . ' of ' . count($typeIds) . ' item types refreshed; '
                 . $result['failed'] . ' ESI requests failed. Please retry the appraisal.'
@@ -48,39 +48,40 @@ final class JitaMarketPriceRefresher
 
         foreach ($typeIds as $typeId) {
             try {
+                // An empty but successful order-book response is also a null
+                // depth result and must be counted by MarketPriceSnapshotWriter.
                 $orders = $this->fetchTypeOrders($typeId);
-                if ($orders) {
-                    $depth = max(1, (int) ($depthsByType[$typeId] ?? 1));
-                    $buyOrders = array_values(array_filter($orders, fn (array $order) => $order['is_buy_order']));
-                    $sell = null;
-                    foreach ($orders as $order) {
-                        if (!$order['is_buy_order']) {
-                            $sell = $sell === null ? $order['price'] : min($sell, $order['price']);
-                        }
-                    }
-                    // Protect the buyback from thin, inflated top-of-book bids:
-                    // count actual remaining buy volume from highest price downward
-                    // and use the price of the order containing the depth-th unit.
-                    $buy = self::buyPriceAtDepth($buyOrders, $depth);
-
-                    $now = now();
-                    app(MarketPriceSnapshotWriter::class)->store([[
-                        'type_id' => $typeId,
-                        'region_id' => (string) config('buyback.region_id', '10000002'),
-                        'source' => 'esi-jita-4-4-depth-' . $depth,
-                        'buy_price' => $buy,
-                        'sell_price' => $sell,
-                        'observed_at' => $now,
-                        'created_at' => $now,
-                        'updated_at' => $now,
-                    ]]);
-                    // Do not fall back to a shallower price if the requested depth
-                    // is not covered by live Jita buy orders.
-                    if ($buy !== null && $buy > 0) {
-                        $saved++;
+                $depth = max(1, (int) ($depthsByType[$typeId] ?? 1));
+                $buyOrders = array_values(array_filter($orders, fn (array $order) => $order['is_buy_order']));
+                $sell = null;
+                foreach ($orders as $order) {
+                    if (!$order['is_buy_order']) {
+                        $sell = $sell === null ? $order['price'] : min($sell, $order['price']);
                     }
                 }
+
+                // Count actual remaining buy volume from highest price downward
+                // and use the price of the order containing the depth-th unit.
+                $buy = self::buyPriceAtDepth($buyOrders, $depth);
+
+                $now = now();
+                app(MarketPriceSnapshotWriter::class)->store([[
+                    'type_id' => $typeId,
+                    'region_id' => (string) config('buyback.region_id', '10000002'),
+                    'source' => 'esi-jita-4-4-depth-' . $depth,
+                    'buy_price' => $buy,
+                    'sell_price' => $sell,
+                    'observed_at' => $now,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]]);
+
+                if ($buy !== null && $buy > 0) {
+                    $saved++;
+                }
             } catch (Throwable) {
+                // ESI/network failures are not null depth reports and do not
+                // increment the depth counter.
                 $failed++;
             }
 
@@ -130,8 +131,6 @@ final class JitaMarketPriceRefresher
 
     /**
      * Resolve per-type depth settings for background workers as well as appraisals.
-     * Explicit caller values win; otherwise use persisted admin settings and the
-     * same mineral/ice/gas defaults used by the appraisal calculator.
      *
      * @param array<int, int> $typeIds
      * @param array<int|string, int> $provided
@@ -158,7 +157,6 @@ final class JitaMarketPriceRefresher
 
     /**
      * Return the marginal buy-order price covering the requested unit depth.
-     * Orders are consumed from highest price to lowest; no averaging is used.
      *
      * @param array<int, array{price:float, volume_remain:int}> $buyOrders
      */
