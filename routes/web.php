@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AppraisalController;
 use App\Http\Controllers\AppraisalComparisonController;
+use App\Http\Controllers\AdminPricingLookupController;
 use App\Http\Controllers\AppraisalVisibilityController;
 use App\Http\Controllers\AdminAppraisalController;
 use App\Http\Controllers\DashboardController;
@@ -35,6 +36,11 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::post('/admin/appraisals/purge', [AdminAppraisalController::class, 'purge'])->middleware('admin')->name('admin.appraisals.purge');
     Route::post('/admin/appraisals/purge-archived', [AdminAppraisalController::class, 'purgeArchived'])->middleware('admin')->name('admin.appraisals.purge-archived');
     Route::post('/admin/appraisal-comparison', [AppraisalComparisonController::class, 'compare'])->middleware('admin')->name('admin.appraisal-comparison');
+    Route::post('/admin/appraisal-comparison/save-item', [AppraisalComparisonController::class, 'saveItemPayout'])->middleware('admin')->name('admin.appraisal-comparison.save-item');
+    Route::get('/admin/pricing-lookup/search', [AdminPricingLookupController::class, 'search'])->middleware('admin')->name('admin.pricing-lookup.search');
+    Route::get('/admin/pricing-lookup/{typeId}', [AdminPricingLookupController::class, 'show'])->middleware('admin')->whereNumber('typeId')->name('admin.pricing-lookup.show');
+    Route::post('/admin/pricing-lookup/{typeId}/depth', [AdminPricingLookupController::class, 'saveDepth'])->middleware('admin')->whereNumber('typeId')->name('admin.pricing-lookup.depth');
+    Route::post('/admin/pricing-lookup/{typeId}/payout', [AdminPricingLookupController::class, 'savePayout'])->middleware('admin')->whereNumber('typeId')->name('admin.pricing-lookup.payout');
     Route::post('/admin/appraisals/{quote}/contract', [AppraisalVisibilityController::class, 'markContracted'])->middleware('admin')->whereNumber('quote')->name('admin.appraisals.contract');
     Route::post('/admin/appraisals/{quote}/archive', [AppraisalVisibilityController::class, 'archive'])->middleware('admin')->whereNumber('quote')->name('admin.appraisals.archive');
     Route::post('/admin/appraisals/{quote}/restore', [AppraisalVisibilityController::class, 'restore'])->middleware('admin')->whereNumber('quote')->name('admin.appraisals.restore');

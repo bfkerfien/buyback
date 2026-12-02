@@ -16,7 +16,7 @@
 
 - `worker_general`: general appraised market items only; it excludes all IDs assigned to `worker_pi` and `worker_ore`.
 - `worker_pi`: PI schematic inputs and outputs, refreshed every 10 minutes.
-- `worker_ore`: asteroid ore, moon ore, ice, compressed variants, standard minerals, ice-refining outputs, and every SDE reprocessing output needed by those recipes. It refreshes Jita buy prices and calculates refined values using a 90.628% maximum-yield profile every 20 minutes.
+- `worker_ore`: asteroid ore, moon ore, ice, compressed variants, standard minerals, ice-refining outputs, and every SDE reprocessing output needed by those recipes. It refreshes depth-specific Jita buy prices for recipe outputs and calculates refined values using a 90.628% maximum-yield profile every 5 minutes.
 - Worker-produced ore values are stored separately from actual ESI prices, so a calculated value never overwrites an ore's direct Jita buy price.
 
 ## Import EVE Static Data

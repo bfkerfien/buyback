@@ -154,10 +154,31 @@ class DashboardController extends Controller
         $lastJitaPriceRefreshAt = $loadAdminQueue ? $priceRefreshStatus->get('jita_full_refresh_at') : null;
         $lastJitaPriceRefreshCount = $loadAdminQueue ? (int) $priceRefreshStatus->get('jita_full_refresh_items', 0) : 0;
         $catalogPublishedTypeCount = $loadAdminQueue ? DB::table('eve_item_types')->where('published', true)->count() : 0;
-        $oreTypes = $loadMarketbaiters ? DB::table('eve_item_types as t')
+        $compressedOreTypes = $loadMarketbaiters ? DB::table('eve_item_types as t')
             ->join('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
-            ->where('t.published', true)->where('g.category_name', 'Asteroid')
+            ->where('t.published', true)
+            ->where('g.category_name', 'Asteroid')
+            ->where('t.type_name', 'like', '%Compressed%')
             ->orderBy('t.type_name')->get(['t.type_id', 't.type_name']) : collect();
+        $compressedIceTypes = $loadMarketbaiters ? DB::table('eve_item_types as t')
+            ->join('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
+            ->where('t.published', true)
+            ->where('t.type_name', 'like', '%Compressed%')
+            ->where(function ($query) {
+                $query->where('g.group_name', 'like', '%ice%')
+                    ->orWhere('g.category_name', 'like', '%ice%')
+                    ->orWhereIn('t.type_name', [
+                        'Compressed Clear Icicle', 'Compressed Glacial Mass', 'Compressed Blue Ice',
+                        'Compressed White Glaze', 'Compressed Enriched Clear Icicle',
+                        'Compressed Smooth Glacial Mass', 'Compressed Thick Blue Ice',
+                        'Compressed Pristine White Glaze',
+                    ]);
+            })
+            ->orderBy('t.type_name')->get(['t.type_id', 't.type_name']) : collect();
+        $oreTypes = $compressedOreTypes->concat($compressedIceTypes)
+            ->unique('type_id')
+            ->sortBy('type_name')
+            ->values();
         // The standard asteroid-ore mineral list is exactly these eight materials.
         // Do not expose every SDE type assigned to the broader Mineral group.
         $standardMineralNames = [
@@ -220,8 +241,9 @@ class DashboardController extends Controller
             : collect();
         $iceProductPrices = $loadAdminTools
             ? DB::table('market_price_current as p')
-                ->where('p.region_id', '10000002')
-                ->where('p.source', 'esi-jita-4-4')
+                ->leftJoin('market_order_depth as d', 'd.type_id', '=', 'p.type_id')
+                ->where('p.region_id', (string) config('buyback.region_id', '10000002'))
+                ->whereRaw("p.source = CONCAT('esi-jita-4-4-depth-', COALESCE(d.buy_depth, 2000))")
                 ->whereIn('p.type_id', $iceProductTypes->pluck('type_id'))
                 ->get(['p.type_id', 'p.buy_price'])
                 ->keyBy('type_id')

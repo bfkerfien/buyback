@@ -151,6 +151,7 @@ final class AppraisalCalculator
                 'line_value' => $lineValue,
                 'payout_percent' => $rate,
                 'payout_value' => $payoutValue,
+                'payout_shipping_cost' => $shippingCost,
                 'ore_jita_buy_price' => $oreJitaBuyPrice,
                 'effective_rate_percent' => $effectiveRatePercent,
                 'category_id' => $effectiveCategoryId,

@@ -61,9 +61,28 @@ class RefreshJitaPrices extends Command
                 return self::FAILURE;
             }
 
-            $marketResult = $refresher->refreshTypes($oreTypeIds);
+            // Ore prices are never used to value ore/ice appraisals. Refresh
+            // only their refining outputs; the worker publishes each ore's
+            // derived refined value separately below.
+            $refiningInputTypeIds = DB::table('worker_ore as w')
+                ->join('eve_item_types as t', 't.type_id', '=', 'w.type_id')
+                ->join('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
+                ->where('w.enabled', true)
+                ->whereIn('w.type_id', $oreTypeIds)
+                ->where('t.published', true)
+                ->where('g.category_id', '!=', 25)
+                ->orderBy('w.type_id')
+                ->pluck('w.type_id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+            if (!$refiningInputTypeIds) {
+                $this->error('No published refining input types are enabled in worker_ore.');
+                return self::FAILURE;
+            }
+
+            $marketResult = $refresher->refreshTypes($refiningInputTypeIds);
             $valueResult = app(OreRefinedValueCalculator::class)->calculateAndStore($oreTypeIds);
-            $this->info('worker_ore: refreshed ' . $marketResult['saved'] . ' of ' . count($oreTypeIds)
+            $this->info('worker_ore: refreshed ' . $marketResult['saved'] . ' of ' . count($refiningInputTypeIds)
                 . ' market prices; calculated ' . $valueResult['calculated'] . ' refined ore/ice values; '
                 . $valueResult['missing'] . ' ore/ice values missing required recipes or mineral prices; '
                 . $marketResult['failed'] . ' ESI requests failed.');
@@ -199,9 +218,12 @@ class RefreshJitaPrices extends Command
                     if ($typeId < 1 || $price <= 0 || $volume < 1) continue;
 
                     $isBuy = (bool) ($order['is_buy_order'] ?? false);
-                    $prices[$typeId] ??= ['buy' => null, 'sell' => null];
+                    $prices[$typeId] ??= ['buy_orders' => [], 'sell' => null];
                     if ($isBuy) {
-                        $prices[$typeId]['buy'] = $prices[$typeId]['buy'] === null ? $price : max($prices[$typeId]['buy'], $price);
+                        $prices[$typeId]['buy_orders'][] = [
+                            'price' => $price,
+                            'volume_remain' => $volume,
+                        ];
                     } else {
                         $prices[$typeId]['sell'] = $prices[$typeId]['sell'] === null ? $price : min($prices[$typeId]['sell'], $price);
                     }
@@ -222,15 +244,30 @@ class RefreshJitaPrices extends Command
         }
 
         $priceRows = [];
+        $depths = DB::table('market_order_depth')->pluck('buy_depth', 'type_id');
+        $oreTypeIds = DB::table('eve_item_types as t')
+            ->join('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
+            ->where('g.category_id', 25)
+            ->whereIn('t.type_id', array_keys($prices))
+            ->pluck('t.type_id')->map(fn ($id) => (int) $id)->flip();
         foreach ($prices as $typeId => $price) {
-            $priceRows[] = ['type_id' => $typeId, 'buy_price' => $price['buy'], 'sell_price' => $price['sell']];
+            if ($oreTypeIds->has((int) $typeId)) {
+                continue;
+            }
+            $depth = max(1, (int) $depths->get($typeId, 2000));
+            $priceRows[] = [
+                'type_id' => $typeId,
+                'source' => 'esi-jita-4-4-depth-' . $depth,
+                'buy_price' => JitaMarketPriceRefresher::buyPriceAtDepth($price['buy_orders'], $depth),
+                'sell_price' => $price['sell'],
+            ];
         }
         foreach (array_chunk($priceRows, 500) as $chunk) $this->storeCurrentPrices($chunk);
 
         $refreshedAt = now();
         foreach ([
             'jita_full_refresh_at' => $refreshedAt->toDateTimeString(),
-            'jita_full_refresh_items' => (string) count($prices),
+            'jita_full_refresh_items' => (string) count($priceRows),
         ] as $key => $value) {
             DB::table('buyback_system_status')->updateOrInsert(
                 ['status_key' => $key],
@@ -239,7 +276,7 @@ class RefreshJitaPrices extends Command
         }
 
         $this->newLine();
-        $this->info('Saved current Jita IV - Moon 4 prices for '.count($prices).' item types across '.$pages.' market pages.');
+        $this->info('Saved current Jita IV - Moon 4 prices for '.count($priceRows).' item types across '.$pages.' market pages.');
         return self::SUCCESS;
     }
 
@@ -249,7 +286,7 @@ class RefreshJitaPrices extends Command
         $records = array_map(fn (array $row) => [
             'type_id' => $row['type_id'],
             'region_id' => (string) config('buyback.region_id', '10000002'),
-            'source' => 'esi-jita-4-4',
+            'source' => $row['source'],
             'buy_price' => $row['buy_price'],
             'sell_price' => $row['sell_price'],
             'observed_at' => $now,
