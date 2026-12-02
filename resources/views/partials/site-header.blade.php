@@ -3,10 +3,10 @@
 @endphp
 
 @php
-    // The database is the sole source of banner text and visibility.
-    $headerMessages = \Illuminate\Support\Facades\DB::table('header_messages')
-        ->where('live', 1)
-        ->orderBy('id')
+    // The banners table is the sole source of banner text and visibility.
+    $headerBanners = \Illuminate\Support\Facades\DB::table('banners')
+        ->where('active', 1)
+        ->orderBy('position')
         ->get();
     // Preserve the three existing scrolling-line styles and animation behavior.
     $headerLineClasses = [
@@ -16,12 +16,12 @@
     ];
 @endphp
 
-@foreach($headerMessages as $headerMessage)
-    @php($lineClass = $headerLineClasses[$headerMessage->id] ?? $headerLineClasses[2])
+@foreach($headerBanners as $headerBanner)
+    @php($lineClass = $headerLineClasses[$headerBanner->position] ?? $headerLineClasses[2])
     <div class="{{ $lineClass[0] }}" role="status" aria-label="Scrolling header message">
         <div class="{{ $lineClass[1] }}">
-            <span>{{ $headerMessage->message }}</span>
-            <span aria-hidden="true">{{ $headerMessage->message }}</span>
+            <span>{{ $headerBanner->message }}</span>
+            <span aria-hidden="true">{{ $headerBanner->message }}</span>
         </div>
     </div>
 @endforeach
