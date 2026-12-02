@@ -225,7 +225,7 @@ class RefreshJitaPrices extends Command
             return self::FAILURE;
         }
         $result = $refresher->refreshTypes($typeIds);
-        $this->info($label . ': saved prices for ' . $result['saved'] . ' of ' . count($typeIds) . ' types; ' . $result['failed'] . ' failed. Order-book history was skipped.');
+        $this->info($label . ': saved prices for ' . $result['saved'] . ' of ' . count($typeIds) . ' types; ' . $result['failed'] . ' failed. Only current prices are retained; historical snapshots are disabled.');
         return $result['failed'] === 0 ? self::SUCCESS : self::FAILURE;
     }
 
@@ -280,11 +280,11 @@ class RefreshJitaPrices extends Command
             return self::FAILURE;
         }
 
-        $snapshots = [];
+        $priceRows = [];
         foreach ($prices as $typeId => $price) {
-            $snapshots[] = ['type_id' => $typeId, 'buy_price' => $price['buy'], 'sell_price' => $price['sell']];
+            $priceRows[] = ['type_id' => $typeId, 'buy_price' => $price['buy'], 'sell_price' => $price['sell']];
         }
-        foreach (array_chunk($snapshots, 500) as $chunk) $this->storeCurrentPrices($chunk);
+        foreach (array_chunk($priceRows, 500) as $chunk) $this->storeCurrentPrices($chunk);
 
         $refreshedAt = now();
         foreach ([
