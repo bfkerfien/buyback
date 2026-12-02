@@ -6,7 +6,7 @@ use App\Http\Controllers\AppraisalVisibilityController;
 use App\Http\Controllers\AdminAppraisalController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EveSsoController;
-use App\Http\Controllers\HeaderMessageController;
+use App\Http\Controllers\BannerController;
 use App\Http\Controllers\OreValueController;
 use App\Http\Controllers\PayoutRuleController;
 use App\Http\Controllers\PiPlannerController;
@@ -31,7 +31,7 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/link-character/eve', [EveSsoController::class, 'linkCharacter'])->name('login.eve.link');
     Route::delete('/appraisals/{quote}', [AppraisalVisibilityController::class, 'destroy'])->whereNumber('quote')->name('appraisals.destroy');
     Route::delete('/appraisals/{quote}/hide', [AppraisalVisibilityController::class, 'hide'])->whereNumber('quote')->name('appraisals.hide');
-    Route::post('/admin/header-messages/{message}', [HeaderMessageController::class, 'update'])->middleware('admin')->whereNumber('message')->name('admin.header-messages.update');
+    Route::post('/admin/banners/{position}', [BannerController::class, 'update'])->middleware('admin')->whereNumber('position')->name('admin.banners.update');
     Route::post('/admin/appraisals/purge', [AdminAppraisalController::class, 'purge'])->middleware('admin')->name('admin.appraisals.purge');
     Route::post('/admin/appraisals/purge-archived', [AdminAppraisalController::class, 'purgeArchived'])->middleware('admin')->name('admin.appraisals.purge-archived');
     Route::post('/admin/appraisal-comparison', [AppraisalComparisonController::class, 'compare'])->middleware('admin')->name('admin.appraisal-comparison');
