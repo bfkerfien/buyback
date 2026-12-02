@@ -52,7 +52,9 @@ class AppraisalComparisonController extends Controller
             $buybackQuantity = (int) ($buybackLine['quantity'] ?? 0);
             $holoQuantity = (int) ($holoLine['quantity'] ?? 0);
             $missingPriceReason = $buybackLine['missing_price_reason'] ?? null;
-            $buybackTotal = isset($buybackLine['payout_value']) && !$missingPriceReason
+            // A recognized item with no local price is intentionally represented
+            // by AppraisalCalculator as a zero-value line for comparison.
+            $buybackTotal = isset($buybackLine['payout_value'])
                 ? (float) $buybackLine['payout_value'] : null;
             $holoTotal = isset($holoLine['total_payout']) ? (float) $holoLine['total_payout'] : null;
             $buybackUnit = $buybackTotal !== null && $buybackQuantity > 0 ? $buybackTotal / $buybackQuantity : null;
@@ -74,16 +76,15 @@ class AppraisalComparisonController extends Controller
                 'buyback_shipping_cost' => isset($buybackLine['payout_shipping_cost']) ? (float) $buybackLine['payout_shipping_cost'] : 0.0,
                 'buyback_missing_price_reason' => $missingPriceReason,
                 'difference_per_unit' => $difference,
-                'status' => $missingPriceReason ? 'buyback_unavailable' : (!$comparable ? 'not_comparable'
+                'status' => !$comparable ? 'not_comparable'
                     : (abs($difference) < 0.005 ? 'equal'
-                        : ($difference > 0 ? 'buyback_higher' : 'holo_higher'))),
+                        : ($difference > 0 ? 'buyback_higher' : 'holo_higher')),
             ];
         })->values();
-        $buybackHasMissingPrices = $rows->contains(fn ($row) => $row['buyback_missing_price_reason'] !== null);
 
         return response()->json([
             'pickup' => 'BKG-Q2',
-            'buyback_total_payout' => $buybackHasMissingPrices ? null : (float) $buyback['payout_value'],
+            'buyback_total_payout' => (float) $buyback['payout_value'],
             'holo_total_payout' => round($rows->sum(fn ($row) => $row['holo_total_payout'] ?? 0), 2),
             'buyback_higher' => $rows->where('status', 'buyback_higher')->count(),
             'holo_higher' => $rows->where('status', 'holo_higher')->count(),
