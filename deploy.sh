@@ -54,8 +54,8 @@ docker compose run --rm --no-deps app php artisan migrate --force
 printf '\nVerifying the scrolling-header database table...\n'
 docker compose run --rm --no-deps app php -r 'require "vendor/autoload.php"; $app=require "bootstrap/app.php"; $app->make(\Illuminate\Contracts\Console\Kernel::class)->bootstrap(); if (!\Illuminate\Support\Facades\Schema::hasTable("banners")) { fwrite(STDERR, "ERROR: banners was not created by the migrations.\n"); exit(1); } echo "banners exists.\n";'
 
-printf '\nStarting application, web server, and all three queue workers...\n'
-docker compose up -d --wait --scale worker=3
+printf '\nStarting application, web server, two queue workers, PI Price Checker, and scheduler...\n'
+docker compose up -d --wait --scale worker=2
 
 printf '\nCaching production configuration and views...\n'
 docker compose exec -T app php artisan config:cache
