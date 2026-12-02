@@ -52,6 +52,26 @@ class SyncWorkerTypeLists extends Command
             ->unique('type_id')
             ->values();
 
+        // Add every SDE reprocessing output required to value the selected ores.
+        // This includes standard minerals, ice products, and moon materials.
+        if (Schema::hasTable('eve_type_materials') && $oreItems->isNotEmpty()) {
+            $oreRecipeTypeIds = $oreItems->pluck('type_id')->map(fn ($id) => (int) $id)->all();
+            $refinedOutputIds = DB::table('eve_type_materials')
+                ->whereIn('type_id', $oreRecipeTypeIds)
+                ->pluck('material_type_id')
+                ->map(fn ($id) => (int) $id)
+                ->unique()
+                ->values();
+
+            if ($refinedOutputIds->isNotEmpty()) {
+                $refinedOutputItems = DB::table('eve_item_types')
+                    ->whereIn('type_id', $refinedOutputIds)
+                    ->where('published', true)
+                    ->get(['type_id', 'type_name']);
+                $oreItems = $oreItems->concat($refinedOutputItems)->unique('type_id')->values();
+            }
+        }
+
         $oreRows = $oreItems->map(fn ($item) => [
             'type_id' => (int) $item->type_id,
             'item_name' => $item->type_name,
