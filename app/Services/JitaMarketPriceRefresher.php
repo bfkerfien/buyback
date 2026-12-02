@@ -1,9 +1,9 @@
 <?php
 
-namespace App\\Services;
+namespace App\Services;
 
-use Illuminate\\Support\\Facades\\DB;
-use Illuminate\\Support\\Facades\\Http;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Throwable;
 
 final class JitaMarketPriceRefresher
@@ -30,7 +30,7 @@ final class JitaMarketPriceRefresher
         // before the calculator reads the current-price table.
         $result = $this->refreshTypes($typeIds, $depthsByType);
         if ($result['saved'] !== count($typeIds) || $result['failed'] > 0) {
-            throw new \\RuntimeException(
+            throw new \RuntimeException(
                 'Could not refresh current Jita market prices for every appraisal item. '
                 . $result['saved'] . ' of ' . count($typeIds) . ' item types refreshed; '
                 . $result['failed'] . ' ESI requests failed. Please retry the appraisal.'
