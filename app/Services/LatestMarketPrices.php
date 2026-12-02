@@ -1,9 +1,9 @@
 <?php
 
-namespace App\\Services;
+namespace App\Services;
 
-use Illuminate\\Support\\Collection;
-use Illuminate\\Support\\Facades\\DB;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 final class LatestMarketPrices
 {
