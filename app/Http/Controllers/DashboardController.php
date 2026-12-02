@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Cache;
 use App\Services\Eve\CharacterContracts;
+use App\Models\EveCharacter;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
@@ -20,6 +21,32 @@ class DashboardController extends Controller
         $loadAdminQueue = $admin && $activeTab === 'tab-admin';
         $loadAdminTools = $admin && $activeTab === 'tab-admin-tools';
         $loadMarketbaiters = $admin && $activeTab === 'tab-marketbaiters';
+        $loadAdminContracts = $admin && $activeTab === 'tab-admin-contracts';
+
+        $adminContractCharacter = null;
+        $adminContracts = collect();
+        $adminContractStatus = 'not_loaded';
+        $adminContractMessage = null;
+
+        if ($loadAdminContracts) {
+            $adminContractCharacter = EveCharacter::query()
+                ->whereRaw('LOWER(name) = ?', ['my eve online'])
+                ->first();
+
+            if (!$adminContractCharacter) {
+                $adminContractStatus = 'missing_character';
+                $adminContractMessage = 'No linked EVE character named My Eve Online was found. Sign in with My Eve Online to link it and authorize contract access.';
+            } else {
+                $contractResult = Cache::remember(
+                    'buyback:admin:outstanding-contracts:' . $adminContractCharacter->id,
+                    now()->addMinutes(5),
+                    fn () => app(CharacterContracts::class)->outstandingForAssignee($adminContractCharacter)
+                );
+                $adminContracts = collect($contractResult['contracts'] ?? []);
+                $adminContractStatus = $contractResult['status'] ?? 'error';
+                $adminContractMessage = $contractResult['message'] ?? null;
+            }
+        }
         $characterIds = $user->characters()->pluck('id');
 
         $visibleQuotes = DB::table('appraisal_quotes')
@@ -213,7 +240,7 @@ class DashboardController extends Controller
         $appraisalPayoutRules = $loadAdminTools ? DB::table('appraisal_payout_rules')->get()->keyBy('type_id') : collect();
         $uncompressedGasNames = $compressedGasTypes->map(fn ($item) => preg_replace('/^Compressed /i', '', $item->type_name))->all();
         $uncompressedGasTypes = $loadAdminTools ? DB::table('eve_item_types')->where('published', true)->whereIn('type_name', $uncompressedGasNames)->get(['type_id', 'type_name']) : collect();
-        return view('dashboard', compact('user', 'accountAppraisals', 'contractCharacter', 'myEveContracts', 'contractBoardStatus', 'contractBoardMessage', 'quotes', 'expiredQuotes', 'archivedQuotes', 'adminQuotes', 'adminAppraisalItems', 'admin', 'adminMetrics', 'lastJitaPriceRefreshAt', 'lastJitaPriceRefreshCount', 'catalogPublishedTypeCount', 'oreTypes', 'mineralTypes', 'mineralPricingSettings', 'moonMineralTypes', 'iceTypes', 'iceProductTypes', 'icePricingSettings', 'iceProductPrices', 'compressedGasTypes', 'gasPricingSettings', 'appraisalPayoutRules', 'uncompressedGasTypes', 'banners'));
+        return view('dashboard', compact('user', 'accountAppraisals', 'contractCharacter', 'myEveContracts', 'contractBoardStatus', 'contractBoardMessage', 'quotes', 'expiredQuotes', 'archivedQuotes', 'adminQuotes', 'adminAppraisalItems', 'admin', 'adminMetrics', 'lastJitaPriceRefreshAt', 'lastJitaPriceRefreshCount', 'catalogPublishedTypeCount', 'oreTypes', 'mineralTypes', 'mineralPricingSettings', 'moonMineralTypes', 'iceTypes', 'iceProductTypes', 'icePricingSettings', 'iceProductPrices', 'compressedGasTypes', 'gasPricingSettings', 'appraisalPayoutRules', 'uncompressedGasTypes', 'banners', 'adminContractCharacter', 'adminContracts', 'adminContractStatus', 'adminContractMessage'));
     }
 
 
