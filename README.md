@@ -6,7 +6,7 @@ Standalone EVE Online buyback platform. Independent of SeAT and /opt/rigauth. LP
 
 - EVE SSO login, secure state validation, multi-character linking, and encrypted access/refresh tokens.
 - Member/admin roles, active-account enforcement, and administrator bootstrap by EVE character ID.
-- Public inventory appraisal with shareable quotes and immutable price snapshots.
+- Public inventory appraisal with shareable quotes and current Jita market prices.
 - Audit log, PHP-FPM, Nginx, MariaDB 11.4, Redis 7, Docker Compose, and Traefik deployment.
 
 ## Configure EVE SSO
@@ -39,7 +39,7 @@ cd /opt/buyback
 bash deploy.sh
 \`\`\`
 
-The script validates required production settings, checks the Traefik network, builds the PHP-FPM and Nginx images, starts MariaDB and Redis, generates an APP_KEY if missing, starts the services with **two general queue workers**, a dedicated **PI Price Checker** that refreshes PI recipe input/output prices every 10 minutes, a dedicated **Worker 1 Market Price Checker** that refreshes previously appraised non-PI items every 20 minutes, and the separate Laravel scheduler. Both price checkers use `market_order_depth` and write current observations directly to `market_price_current`; it then applies migrations and caches Laravel config and views. It does not delete volumes or reset the database. Verify the two queue workers, `pi-price-checker`, `market-price-checker`, and `scheduler` with `docker compose ps`.
+The script validates required production settings, checks the Traefik network, builds the PHP-FPM and Nginx images, starts MariaDB and Redis, generates an APP_KEY if missing, starts the services with **one general queue worker**, a dedicated **PI Price Checker** that refreshes PI recipe input/output prices every 10 minutes, a dedicated **Worker 1 Market Price Checker** that refreshes previously appraised non-PI items every 20 minutes, and the separate Laravel scheduler. Both price checkers use `market_order_depth` and write current observations directly to `market_price_current`; it then applies migrations and caches Laravel config and views. It does not delete volumes or reset the database. Verify the queue worker, `pi-price-checker`, `market-price-checker`, and `scheduler` with `docker compose ps`.
 
 ## Discord notifications for My Eve Online contracts
 
