@@ -3,7 +3,7 @@
 @endphp
 
 @php
-    $siteBanners = \\Illuminate\\Support\\Facades\\DB::table('site_banners')
+    $siteBanners = \Illuminate\Support\Facades\DB::table('site_banners')
         ->where('live', 1)
         ->orderBy('id')
         ->get();
