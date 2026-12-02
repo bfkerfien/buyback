@@ -82,6 +82,14 @@ class ImportEveTypeMaterials extends Command
         $this->newLine();
         $this->info("Imported or updated {$count} material rows across {$typeCount} SDE type records.");
         $this->comment('This replaces the previous recipe table contents. Always use the complete CCP typeMaterials.jsonl file.');
+
+        $syncExit = Artisan::call('buyback:sync-worker-type-lists');
+        $this->output->write(Artisan::output());
+        if ($syncExit !== self::SUCCESS) {
+            $this->error('Reprocessing data imported, but worker type-list synchronization failed.');
+            return self::FAILURE;
+        }
+
         return self::SUCCESS;
     }
 }
