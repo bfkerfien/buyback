@@ -117,7 +117,7 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 <div style="overflow-x:auto"><table><thead><tr><th>Appraisal</th><th>Owner</th><th>Origin</th><th>Offer</th><th>Created</th><th>Actions</th></tr></thead><tbody>
 @forelse($adminQuotes as $quote)
 <tr>
-<td><a href="{{ route('appraisals.show',$quote->public_token) }}">#{{ substr($quote->public_token,0,12) }}</a><div class="muted">{{ $quote->appraisal_kind === 'ship' ? 'Ship hull buyback · 80%' : 'Standard appraisal' }}</div></td>
+<td><a href="{{ route('appraisals.show',$quote->public_token) }}">#{{ substr($quote->public_token,0,12) }}</a><div class="muted">{{ $quote->appraisal_kind === 'ship' ? 'Ship hull buyback · per-item payout rule' : 'Standard appraisal' }}</div></td>
 <td>{{ $quote->owner_name ?: ($quote->created_by ? 'User '.$quote->created_by : 'Public visitor') }}</td>
 <td>{{ $quote->origin_system ?: '—' }}</td>
 <td>{{ number_format((float)$quote->payout_value,2) }} ISK</td>
