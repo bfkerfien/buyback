@@ -79,7 +79,11 @@ final class OreRefinedValueCalculator
             $recipe = $recipeId > 0 ? $recipes->get($recipeId, collect()) : collect();
             $portionSize = max(1, (int) $type->portion_size);
 
-            if ((int) $type->category_id !== 25 || $recipe->isEmpty()) {
+            if ((int) $type->category_id !== 25) {
+                continue;
+            }
+
+            if ($recipe->isEmpty()) {
                 DB::table('market_price_current')->where('region_id', $regionId)
                     ->where('type_id', $typeId)->where('source', self::SOURCE)->delete();
                 $missing++;
