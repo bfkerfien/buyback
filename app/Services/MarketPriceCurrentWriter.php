@@ -1,8 +1,8 @@
 <?php
 
-namespace App\\Services;
+namespace App\Services;
 
-use Illuminate\\Support\\Facades\\DB;
+use Illuminate\Support\Facades\DB;
 
 final class MarketPriceCurrentWriter
 {
@@ -18,7 +18,7 @@ final class MarketPriceCurrentWriter
         foreach (array_chunk($records, 500) as $chunk) {
             DB::transaction(function () use ($chunk): void {
                 $latestRecords = collect($chunk)
-                    ->groupBy(fn (array $row) => $row['region_id'] . "\\0" . $row['type_id'] . "\\0" . $row['source'])
+                    ->groupBy(fn (array $row) => $row['region_id'] . "\0" . $row['type_id'] . "\0" . $row['source'])
                     ->map(fn ($group) => $group->last())
                     ->values();
 
