@@ -62,7 +62,7 @@ class AppraisalController extends Controller
                 'origin_system' => $validated['origin_system'] ?? null,
                 'status' => 'priced',
                 'appraisal_kind' => $kind,
-                'price_source' => 'market_price_snapshots',
+                'price_source' => 'market_price_current',
                 'priced_at' => now(),
                 'calculation_version' => 1,
                 'gross_value' => $result['gross_value'],
