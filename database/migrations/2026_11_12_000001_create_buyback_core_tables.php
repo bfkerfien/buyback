@@ -55,7 +55,7 @@ return new class extends Migration {
             $table->timestamps();
             $table->index(['type_id', 'region_id', 'observed_at']);
         });
-}
+    }
 
     public function down(): void
     {
