@@ -51,6 +51,9 @@ fi
 printf '\nApplying database migrations before starting application traffic...\n'
 docker compose run --rm --no-deps app php artisan migrate --force
 
+printf '\\nSynchronizing dedicated worker item lists...\\n'
+docker compose run --rm --no-deps app php artisan buyback:sync-worker-type-lists
+
 printf '\nVerifying the scrolling-header database table...\n'
 docker compose run --rm --no-deps app php -r 'require "vendor/autoload.php"; $app=require "bootstrap/app.php"; $app->make(\Illuminate\Contracts\Console\Kernel::class)->bootstrap(); if (!\Illuminate\Support\Facades\Schema::hasTable("banners")) { fwrite(STDERR, "ERROR: banners was not created by the migrations.\n"); exit(1); } echo "banners exists.\n";'
 
