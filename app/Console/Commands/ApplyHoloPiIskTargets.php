@@ -13,9 +13,9 @@ class ApplyHoloPiIskTargets extends Command
 
     /**
      * Holo payout values for 1,000 units. The calculated buyback percentage is
-     * set 0.05 percentage points above Holo for every listed PI commodity.
+     * targets an actual ISK payout 0.05% above Holo for every listed PI commodity.
      */
-    private const TARGETS = [
+    public const TARGETS = [
         'Bacteria' => 308746.90,
         'Biocells' => 8396622.00,
         'Biofuels' => 336469.38,
@@ -122,8 +122,11 @@ class ApplyHoloPiIskTargets extends Command
             // PI is appraised from the commodity's own Jita buy price.
             // Calculator line_value = unit buy price * submitted quantity.
             $grossValue = (float) $snapshot->buy_price * 1000;
-            $competitorRate = ((float) $targetPayout / $grossValue) * 100;
-            $rate = round($competitorRate + 0.05, 2);
+            $targetPayoutWithPremium = (float) $targetPayout * 1.0005;
+            $rawRate = ($targetPayoutWithPremium / $grossValue) * 100;
+            // Stored rates have two decimal places. Round upward to preserve the
+            // requested minimum 0.05% actual payout premium after rounding.
+            $rate = ceil($rawRate * 100 - 1.0e-9) / 100;
 
             if (!is_finite($rate) || $rate <= 0 || $rate > 999.99) {
                 $this->error("Calculated rate for {$name} is outside the supported decimal(5,2) range: {$rate}%");
@@ -139,7 +142,7 @@ class ApplyHoloPiIskTargets extends Command
                 'type_name' => $name,
                 'old_rate' => $existing,
                 'new_rate' => number_format($rate, 2, '.', ''),
-                'target' => (float) $targetPayout,
+                'target' => $targetPayoutWithPremium,
                 'gross' => $grossValue,
                 'projected' => round($grossValue * $rate / 100, 2),
                 'observed_at' => $snapshot->buy_observed_at,
@@ -181,7 +184,7 @@ class ApplyHoloPiIskTargets extends Command
         });
 
         $this->info('Saved ' . count($rows) . ' individual PI ISK-target payout rates.');
-        $this->comment('All listed PI rates are now stored in appraisal_payout_rules at 0.05 percentage points above the Holo benchmark. Other item rates were not changed.');
+        $this->comment('All listed PI rates are now stored in appraisal_payout_rules to achieve at least a 0.05% higher ISK payout than the Holo benchmark. Other item rates were not changed.');
         return self::SUCCESS;
     }
 }
