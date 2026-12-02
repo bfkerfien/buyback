@@ -271,6 +271,10 @@ final class AppraisalCalculator
             ->where('source', 'esi-jita-4-4-depth-' . max(1, $depth))
             ->whereNotNull($column)
             ->where($column, '>', 0)
+            ->where(function ($query) {
+                $query->whereNull('buy_depth_null_count')
+                    ->orWhere('buy_depth_null_count', 0);
+            })
             ->orderByDesc($observedAtColumn)
             ->first([$column, $observedAtColumn]);
 
