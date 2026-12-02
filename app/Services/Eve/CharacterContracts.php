@@ -108,6 +108,107 @@ class CharacterContracts
         }
     }
 
+    /**
+     * Retrieve every outstanding personal contract whose recipient (assignee) is this character.
+     * This includes contracts issued by any character, not only contracts created by this character.
+     *
+     * @return array{status:string,message:?string,contracts:array<int,array<string,mixed>>}
+     */
+    public function outstandingForAssignee(EveCharacter $character): array
+    {
+        $scopes = $character->scopes ?? [];
+        if (is_string($scopes)) {
+            $scopes = preg_split('/\\s+/', $scopes, -1, PREG_SPLIT_NO_EMPTY);
+        }
+        if (!is_array($scopes) || !in_array(self::CONTRACT_SCOPE, $scopes, true)) {
+            return [
+                'status' => 'reauthorize',
+                'message' => 'Authorize My Eve Online with esi-contracts.read_character_contracts.v1 to display incoming contracts.',
+                'contracts' => [],
+            ];
+        }
+
+        try {
+            $token = $this->validAccessToken($character);
+            $characterId = (int) $character->eve_character_id;
+            $http = Http::withToken($token)
+                ->withHeaders([
+                    'User-Agent' => config('buyback.eve_user_agent'),
+                    'X-Compatibility-Date' => config('buyback.esi_compatibility_date'),
+                ])
+                ->acceptJson()
+                ->timeout(30)
+                ->retry(2, 500);
+
+            $matching = [];
+            $pages = 1;
+            for ($page = 1; $page <= $pages; $page++) {
+                $response = $http->get(
+                    "https://esi.evetech.net/latest/characters/{$characterId}/contracts/",
+                    ['page' => $page]
+                )->throw();
+                $pages = min(1000, max(1, (int) $response->header('X-Pages', 1)));
+
+                foreach ($response->json() ?? [] as $contract) {
+                    // EVE defines assignee_id as the contract recipient. Only the
+                    // outstanding state is included; accepted/in-progress and completed
+                    // contracts are deliberately excluded from this admin queue.
+                    if (
+                        (string) ($contract['status'] ?? '') !== 'outstanding'
+                        || (int) ($contract['assignee_id'] ?? 0) !== $characterId
+                    ) {
+                        continue;
+                    }
+
+                    $matching[] = $contract;
+                }
+            }
+
+            usort($matching, fn (array $a, array $b) => strcmp(
+                (string) ($b['date_issued'] ?? ''),
+                (string) ($a['date_issued'] ?? '')
+            ));
+
+            $issuerIds = array_values(array_unique(array_filter(array_map(
+                fn (array $contract) => (int) ($contract['issuer_id'] ?? $contract['issuer_corporation_id'] ?? 0),
+                $matching
+            ))));
+            $issuerNames = [];
+            foreach (array_chunk($issuerIds, 1000) as $issuerIdChunk) {
+                $issuerNames += $this->resolveNames($issuerIdChunk);
+            }
+
+            $rows = array_map(function (array $contract) use ($issuerNames): array {
+                $issuerId = (int) ($contract['issuer_id'] ?? $contract['issuer_corporation_id'] ?? 0);
+
+                return [
+                    'contract_id' => (int) ($contract['contract_id'] ?? 0),
+                    'issuer_id' => $issuerId,
+                    'issuer_name' => $issuerNames[$issuerId] ?? ($issuerId > 0 ? 'EVE entity #' . $issuerId : 'Unknown issuer'),
+                    'type' => (string) ($contract['type'] ?? 'unknown'),
+                    'title' => trim((string) ($contract['title'] ?? '')),
+                    'description' => trim((string) ($contract['description'] ?? '')),
+                    'date_issued' => $contract['date_issued'] ?? null,
+                    'date_expired' => $contract['date_expired'] ?? null,
+                    'price' => (float) ($contract['price'] ?? 0),
+                    'reward' => (float) ($contract['reward'] ?? 0),
+                    'collateral' => (float) ($contract['collateral'] ?? 0),
+                    'volume' => (float) ($contract['volume'] ?? 0),
+                ];
+            }, $matching);
+
+            return ['status' => 'ready', 'message' => null, 'contracts' => $rows];
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return [
+                'status' => 'error',
+                'message' => 'EVE could not return outstanding contracts for My Eve Online just now. Please try again shortly.',
+                'contracts' => [],
+            ];
+        }
+    }
+
     private function validAccessToken(EveCharacter $character): string
     {
         if ($character->access_token && $character->token_expires_at && $character->token_expires_at->isFuture()) {
