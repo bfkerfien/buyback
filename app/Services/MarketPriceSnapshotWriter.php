@@ -1,15 +1,15 @@
 <?php
 
-namespace App\Services;
+namespace App\\Services;
 
-use Illuminate\Support\Facades\DB;
+use Illuminate\\Support\\Facades\\DB;
 
 final class MarketPriceSnapshotWriter
 {
     /**
-     * Append immutable price history and refresh the compact current-price rows
-     * in the same transaction. Null or non-positive prices do not erase the
-     * last usable value, matching the existing appraisal lookup behavior.
+     * Append immutable price history and refresh compact current-price rows.
+     * Failed depth checks increment the null counter without replacing the last
+     * usable buy price; a valid buy price resets that counter to zero.
      *
      * @param array<int, array<string, mixed>> $records
      */
@@ -19,7 +19,7 @@ final class MarketPriceSnapshotWriter
             DB::transaction(function () use ($chunk): void {
                 DB::table('market_price_snapshots')->insert($chunk);
 
-                $groups = collect($chunk)->groupBy(fn (array $row) => $row['region_id'] . "\0" . $row['source']);
+                $groups = collect($chunk)->groupBy(fn (array $row) => $row['region_id'] . "\\0" . $row['source']);
                 foreach ($groups as $group) {
                     $first = $group->first();
                     $typeIds = $group->pluck('type_id')->unique()->values()->all();
@@ -34,6 +34,27 @@ final class MarketPriceSnapshotWriter
                         ->values();
 
                     $now = now();
+
+                    // A successful ESI response that cannot satisfy configured
+                    // buy depth is a null report. Ensure a current row exists,
+                    // then atomically increment its consecutive null counter.
+                    foreach ($newestByType->filter(fn ($row) => $row->buy_price === null || (float) $row->buy_price <= 0) as $row) {
+                        $key = [
+                            'region_id' => $row->region_id,
+                            'type_id' => $row->type_id,
+                            'source' => $row->source,
+                        ];
+
+                        DB::table('market_price_current')->insertOrIgnore($key + [
+                            'created_at' => $now,
+                            'updated_at' => $now,
+                        ]);
+
+                        DB::table('market_price_current')
+                            ->where($key)
+                            ->increment('buy_depth_null_count', 1, ['updated_at' => $now]);
+                    }
+
                     $buyRows = $newestByType
                         ->filter(fn ($row) => $row->buy_price !== null && (float) $row->buy_price > 0)
                         ->map(fn ($row) => [
@@ -43,6 +64,7 @@ final class MarketPriceSnapshotWriter
                             'buy_price' => $row->buy_price,
                             'buy_observed_at' => $row->observed_at,
                             'buy_snapshot_id' => $row->id,
+                            'buy_depth_null_count' => 0,
                             'created_at' => $now,
                             'updated_at' => $now,
                         ])->all();
@@ -64,7 +86,7 @@ final class MarketPriceSnapshotWriter
                         DB::table('market_price_current')->upsert(
                             $buyRows,
                             ['region_id', 'type_id', 'source'],
-                            ['buy_price', 'buy_observed_at', 'buy_snapshot_id', 'updated_at']
+                            ['buy_price', 'buy_observed_at', 'buy_snapshot_id', 'buy_depth_null_count', 'updated_at']
                         );
                     }
                     if ($sellRows) {
