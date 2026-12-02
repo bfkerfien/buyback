@@ -62,7 +62,7 @@ final class AppraisalCalculator
             ->whereIn('type_id', $mineralIds)->where('published', true)
             ->get(['type_id', 'type_name', 'volume'])->keyBy('type_id');
 
-                $piBuyRules = DB::table('appraisal_pi_buy_rules')->get()->keyBy('type_id');
+                $appraisalPayoutRules = DB::table('appraisal_payout_rules')->get()->keyBy('type_id');
         $mineralPricingSettings = DB::table('buyback_system_status')->where('status_key', 'like', 'mineral_buy_%')->pluck('status_value', 'status_key');
         $icePricingSettings = DB::table('buyback_system_status')->where('status_key', 'like', 'ice_%')->pluck('status_value', 'status_key');
         $gasPricingSettings = DB::table('buyback_system_status')->where('status_key', 'like', 'gas_%')->pluck('status_value', 'status_key');
@@ -79,7 +79,6 @@ final class AppraisalCalculator
         // All percentage-based buyback offers are calculated from Jita Buy prices.
         // Do not allow BUYBACK_PRICE_SIDE or a sell-side setting to inflate appraisal bases.
         $side = 'buy';
-        $defaultRate = 87.0;
         $regionId = (string) config('buyback.region_id', '10000002');
 
         $appraisedTypes = $types->filter(fn ($type) => $requiredCategoryName === null
@@ -233,14 +232,6 @@ final class AppraisalCalculator
                 $gasRateKey = $isCompressedGas
                     ? 'gas_compressed_percent_' . (int) $type->type_id
                     : 'gas_uncompressed_percent_' . (int) $type->type_id;
-                $globalGasRateKey = $isCompressedGas ? 'gas_compressed_percent' : 'gas_uncompressed_percent';
-                // Per-type overrides let admins tune individual raw gas prices
-                // against Holo without changing other gas types. The global rate
-                // remains the fallback for types without an individual override.
-                $customPayoutPercent = $gasPricingSettings->has($gasRateKey)
-                    ? (float) $gasPricingSettings->get($gasRateKey)
-                    : null;
-                $customRateSource = $isCompressedGas ? 'compressed_gas' : 'uncompressed_gas';
                 $valuationMode = 'gas_market';
             } elseif ($isIce && !$hasFactionIsotopeOutput) {
                 // Standard ice without faction isotope outputs is valued directly
@@ -262,8 +253,6 @@ final class AppraisalCalculator
                     'observed_at' => $marketPrice['observed_at'],
                 ];
                 $lineValue = round($unitPrice * $pricingQuantity, 2);
-                $customPayoutPercent = (float) $icePricingSettings->get('ice_buy_percent_' . $typeId, 87);
-                $customRateSource = 'individual_ice';
                 $valuationMode = 'ice_market';
             } elseif ($isIceProduct) {
                 // Refined ice outputs (isotopes, Heavy Water, Liquid Ozone and
@@ -292,25 +281,6 @@ final class AppraisalCalculator
                 ];
                 $lineValue = round($unitPrice * $pricingQuantity, 2);
 
-                $defaultProductPercent = mb_strtolower($type->type_name) === 'heavy water'
-                    ? 10
-                    : 100;
-
-                $legacyPercentKey = match (mb_strtolower($type->type_name)) {
-                    'nitrogen isotopes' => 'ice_refined_nitrogen_percent',
-                    'liquid ozone' => 'ice_refined_ozone_percent',
-                    'strontium clathrates' => 'ice_refined_strontium_percent',
-                    default => null,
-                };
-
-                $legacyPercent = $legacyPercentKey !== null
-                    ? (float) $icePricingSettings->get($legacyPercentKey, $defaultProductPercent)
-                    : $defaultProductPercent;
-
-                $customPayoutPercent = $icePricingSettings->has('ice_buy_percent_' . $typeId)
-                    ? (float) $icePricingSettings->get('ice_buy_percent_' . $typeId)
-                    : null;
-                $customRateSource = 'individual_ice_product';
                 $valuationMode = 'ice_product_market';
             } elseif ((int) $type->category_id === 25) {
                 $recipeTypeId = (int) $oreRecipeTypeIds->get((int) $type->type_id, (int) $type->type_id);
@@ -353,10 +323,8 @@ final class AppraisalCalculator
 
                     if ($isIceRefiningProduct) {
                         $depth = max(1, (int) $icePricingSettings->get('ice_buy_depth_' . $mineralId, 1000));
-                        $buyPercent = (float) $icePricingSettings->get('ice_buy_percent_' . $mineralId, 87);
                     } else {
                         $depth = max(1, (int) $mineralPricingSettings->get('mineral_buy_depth_' . $mineralId, $defaultDepths[$mineral->type_name] ?? 50000));
-                        $buyPercent = (float) $mineralPricingSettings->get('mineral_buy_percent_' . $mineralId, 87);
                     }
 
                     $mineralPrice = $this->snapshotJitaPrice($mineralId, $regionId, $depth);
@@ -366,7 +334,7 @@ final class AppraisalCalculator
                         continue 2;
                     }
                     $grossMineralValue = round($yieldedQuantity * $mineralPrice['price'], 2);
-                    $mineralValue = round($grossMineralValue * $buyPercent / 100, 2);
+                    $mineralValue = $grossMineralValue;
                     $mineralVolume = (float) ($mineral->volume ?? 0);
                     $shippingVolume = $yieldedQuantity * $mineralVolume;
                     $shippingCost = round($shippingVolume * 320, 2);
@@ -376,7 +344,6 @@ final class AppraisalCalculator
                         'name' => $mineral->type_name,
                         'quantity' => $yieldedQuantity,
                         'unit_price' => $mineralPrice['price'],
-                        'buy_percent' => $buyPercent,
                         'price_depth' => $depth,
                         'observed_at' => $mineralPrice['observed_at'],
                         'volume_m3' => $shippingVolume,
@@ -429,27 +396,15 @@ final class AppraisalCalculator
                 $oreJitaBuyPrice = $oreMarket['price'] ?? null;
             }
 
-            // Direct appraisals of standard minerals must use the same
-            // per-mineral payout setting as minerals produced by ore refining.
-            // Otherwise a mineral submitted on its own falls through to the
-            // Material category/default rate and can show a different percentage.
-            $isDirectMineral = mb_strtolower((string) ($type->category_name ?? '')) === 'material'
-                && mb_strtolower((string) ($type->group_name ?? '')) === 'mineral';
-            if ($isDirectMineral) {
-                $customPayoutPercent = $mineralPricingSettings->has('mineral_buy_percent_' . (int) $type->type_id)
-                    ? (float) $mineralPricingSettings->get('mineral_buy_percent_' . (int) $type->type_id)
-                    : null;
-                $customRateSource = 'individual_mineral';
+            // Every item type, including PI, gas, ice, minerals, ore and ships,
+            // gets its payout percentage exclusively from appraisal_payout_rules.
+            $appraisalPayoutRule = $appraisalPayoutRules->get((int) $type->type_id);
+            if (!$appraisalPayoutRule) {
+                throw ValidationException::withMessages([
+                    'inventory' => $type->type_name . ' (type ID ' . $type->type_id . ') has no payout percentage in appraisal_payout_rules.',
+                ]);
             }
-
-            // Individual item percentages win. Anything without an individual
-            // percentage uses the single 87% default; category pricing is disabled.
-            $piBuyRule = ((int) $type->category_id === 43
-                && in_array((int) $type->group_id, [1042, 1034, 1040, 1041], true))
-                ? $piBuyRules->get($type->type_id)
-                : null;
-            $rate = $customPayoutPercent
-                ?? ($fixedPayoutPercent !== null ? $fixedPayoutPercent : (float) ($piBuyRule->buy_percent ?? $defaultRate));
+            $rate = (float) $appraisalPayoutRule->payout_percent;
             $effectiveCategoryId = $pricingType->category_id;
             $effectiveCategoryName = $pricingType->category_name;
 
@@ -471,7 +426,7 @@ final class AppraisalCalculator
                 'effective_rate_percent' => $effectiveRatePercent,
                 'category_id' => $effectiveCategoryId,
                 'category_name' => $effectiveCategoryName,
-                'rate_source' => $customRateSource ?? ($fixedPayoutPercent !== null ? 'fixed' : ($piBuyRule ? 'individual_pi' : 'default')),
+                'rate_source' => 'appraisal_payout_rules',
                 'source' => $price->source,
                 'observed_at' => $price->observed_at,
                 'valuation_mode' => $valuationMode,
@@ -490,7 +445,13 @@ final class AppraisalCalculator
         foreach ($unpricedItemReasons as $itemName => $reason) {
             $type = $types->get(mb_strtolower($itemName));
             if (!$type) continue;
-            $rate = (float) config('buyback.payout_percent', 87);
+            $missingPriceRule = $appraisalPayoutRules->get((int) $type->type_id);
+            if (!$missingPriceRule) {
+                throw ValidationException::withMessages([
+                    'inventory' => $type->type_name . ' (type ID ' . $type->type_id . ') has no payout percentage in appraisal_payout_rules.',
+                ]);
+            }
+            $rate = (float) $missingPriceRule->payout_percent;
             $lines[] = [
                 'type_id' => (int) $type->type_id,
                 'type_name' => $type->type_name,
@@ -503,7 +464,7 @@ final class AppraisalCalculator
                 'effective_rate_percent' => null,
                 'category_id' => $type->category_id,
                 'category_name' => $type->category_name,
-                'rate_source' => 'missing_price',
+                'rate_source' => 'appraisal_payout_rules',
                 'source' => 'missing-market-price',
                 'observed_at' => null,
                 'valuation_mode' => 'missing_price',
@@ -542,7 +503,7 @@ final class AppraisalCalculator
             'fees' => round($gross - $payout, 2),
             'payout_value' => $payout,
             'price_side' => $side,
-            'payout_percent' => $fixedPayoutPercent !== null ? $fixedPayoutPercent : $defaultRate,
+            'payout_percent' => $gross > 0 ? round(($payout / $gross) * 100, 2) : 0,
             'region_id' => $regionId,
         ];
     }
