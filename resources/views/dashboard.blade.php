@@ -152,7 +152,7 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 @php($buyDepthKey = 'mineral_buy_depth_'.$mineral->type_id)
 <tr>
 <td><form id="standard-mineral-{{ $mineral->type_id }}" method="post" action="{{ route('admin.mineral-pricing.store') }}">@csrf<input type="hidden" name="type_id" value="{{ $mineral->type_id }}">{{ $mineral->type_name }}</form></td>
-<td><input form="standard-mineral-{{ $mineral->type_id }}" aria-label="{{ $mineral->type_name }} buy percentage" name="buy_percent" type="number" min="0.01" max="100" step="0.01" value="{{ $appraisalPayoutRules->get($mineral->type_id)?->payout_percent ?? 87 }}" required style="max-width:130px;margin:0"></td>
+<td><input form="standard-mineral-{{ $mineral->type_id }}" aria-label="{{ $mineral->type_name }} buy percentage" name="buy_percent" type="number" min="0.01" max="200" step="0.01" value="{{ $appraisalPayoutRules->get($mineral->type_id)?->payout_percent ?? 87 }}" required style="max-width:130px;margin:0"></td>
 <td><input form="standard-mineral-{{ $mineral->type_id }}" aria-label="{{ $mineral->type_name }} Jita cumulative unit depth" name="price_depth" type="number" min="1" step="1" value="{{ $mineralPricingSettings->get($buyDepthKey, $standardMineralDepths[$mineral->type_name] ?? 50000) }}" required style="max-width:190px;margin:0"></td>
 <td><button form="standard-mineral-{{ $mineral->type_id }}" type="submit">Submit</button></td>
 </tr>
