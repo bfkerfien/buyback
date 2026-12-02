@@ -1,16 +1,15 @@
 <?php
 
-namespace App\Services;
+namespace App\\Services;
 
-use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
+use Illuminate\\Support\\Collection;
+use Illuminate\\Support\\Facades\\DB;
 
 final class LatestMarketPrices
 {
     /**
      * Return the newest usable buy and sell prices for each requested type.
-     * The request is served from the compact current table, never from the
-     * unbounded historical snapshot table.
+     * Prices are served directly from market_price_current.
      *
      * @param array<int, int|string> $typeIds
      * @return Collection<int, object>
@@ -28,7 +27,7 @@ final class LatestMarketPrices
             ->when($source !== null, fn ($query) => $query->where('source', $source))
             ->get([
                 'type_id', 'source', 'buy_price', 'sell_price',
-                'buy_observed_at', 'sell_observed_at', 'buy_snapshot_id', 'sell_snapshot_id',
+                'buy_observed_at', 'sell_observed_at',
             ]);
 
         return $this->mergeSides($rows);
@@ -44,26 +43,33 @@ final class LatestMarketPrices
                 'type_id' => $typeId,
                 'buy_price' => null,
                 'sell_price' => null,
+                'buy_observed_at' => null,
+                'sell_observed_at' => null,
                 'observed_at' => null,
-                'buy_snapshot_id' => 0,
-                'sell_snapshot_id' => 0,
             ];
             $price = $prices[$typeId];
 
-            if ($row->buy_snapshot_id !== null && (int) $row->buy_snapshot_id > $price->buy_snapshot_id) {
-                $price->buy_price = $row->buy_price !== null ? (float) $row->buy_price : null;
+            if ($row->buy_price !== null && (
+                $price->buy_observed_at === null
+                || strcmp((string) $row->buy_observed_at, (string) $price->buy_observed_at) > 0
+            )) {
+                $price->buy_price = (float) $row->buy_price;
                 $price->buy_observed_at = $row->buy_observed_at;
-                $price->buy_snapshot_id = (int) $row->buy_snapshot_id;
-            }
-            if ($row->sell_snapshot_id !== null && (int) $row->sell_snapshot_id > $price->sell_snapshot_id) {
-                $price->sell_price = $row->sell_price !== null ? (float) $row->sell_price : null;
-                $price->sell_observed_at = $row->sell_observed_at;
-                $price->sell_snapshot_id = (int) $row->sell_snapshot_id;
             }
 
-            $buyId = $price->buy_snapshot_id;
-            $sellId = $price->sell_snapshot_id;
-            $price->observed_at = $buyId >= $sellId ? ($price->buy_observed_at ?? null) : ($price->sell_observed_at ?? null);
+            if ($row->sell_price !== null && (
+                $price->sell_observed_at === null
+                || strcmp((string) $row->sell_observed_at, (string) $price->sell_observed_at) > 0
+            )) {
+                $price->sell_price = (float) $row->sell_price;
+                $price->sell_observed_at = $row->sell_observed_at;
+            }
+
+            $buyAt = (string) ($price->buy_observed_at ?? '');
+            $sellAt = (string) ($price->sell_observed_at ?? '');
+            $price->observed_at = strcmp($buyAt, $sellAt) >= 0
+                ? ($price->buy_observed_at ?? null)
+                : ($price->sell_observed_at ?? null);
         }
 
         return collect($prices);
