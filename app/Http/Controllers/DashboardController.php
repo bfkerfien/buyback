@@ -189,6 +189,18 @@ class DashboardController extends Controller
             ->unique('type_id')
             ->sortBy('type_name')
             ->values();
+        $planetaryCommodityTypes = $loadMarketbaiters ? DB::table('eve_item_types as t')
+            ->join('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
+            ->where('t.published', true)
+            ->where('g.category_id', 43)
+            ->orderBy('t.type_name')
+            ->get(['t.type_id', 't.type_name']) : collect();
+        $datacoreTypes = $loadMarketbaiters ? DB::table('eve_item_types as t')
+            ->join('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
+            ->where('t.published', true)
+            ->whereRaw('LOWER(g.group_name) LIKE ?', ['%datacore%'])
+            ->orderBy('t.type_name')
+            ->get(['t.type_id', 't.type_name']) : collect();
         // The standard asteroid-ore mineral list is exactly these eight materials.
         // Do not expose every SDE type assigned to the broader Mineral group.
         $standardMineralNames = [
@@ -272,7 +284,7 @@ class DashboardController extends Controller
         $appraisalPayoutRules = $loadAdminTools ? DB::table('appraisal_payout_rules')->get()->keyBy('type_id') : collect();
         $uncompressedGasNames = $compressedGasTypes->map(fn ($item) => preg_replace('/^Compressed /i', '', $item->type_name))->all();
         $uncompressedGasTypes = $loadAdminTools ? DB::table('eve_item_types')->where('published', true)->whereIn('type_name', $uncompressedGasNames)->get(['type_id', 'type_name']) : collect();
-        return view('dashboard', compact('user', 'accountAppraisals', 'contractCharacter', 'myEveContracts', 'contractBoardStatus', 'contractBoardMessage', 'quotes', 'expiredQuotes', 'archivedQuotes', 'adminQuotes', 'adminAppraisalItems', 'admin', 'adminMetrics', 'lastJitaPriceRefreshAt', 'lastJitaPriceRefreshCount', 'catalogPublishedTypeCount', 'oreTypes', 'mineralTypes', 'mineralPricingSettings', 'moonMineralTypes', 'iceTypes', 'iceProductTypes', 'icePricingSettings', 'iceProductPrices', 'compressedGasTypes', 'gasPricingSettings', 'appraisalPayoutRules', 'uncompressedGasTypes', 'banners', 'adminContractCharacter', 'adminContracts', 'adminContractStatus', 'adminContractMessage', 'activeTab'));
+        return view('dashboard', compact('user', 'accountAppraisals', 'contractCharacter', 'myEveContracts', 'contractBoardStatus', 'contractBoardMessage', 'quotes', 'expiredQuotes', 'archivedQuotes', 'adminQuotes', 'adminAppraisalItems', 'admin', 'adminMetrics', 'lastJitaPriceRefreshAt', 'lastJitaPriceRefreshCount', 'catalogPublishedTypeCount', 'oreTypes', 'planetaryCommodityTypes', 'datacoreTypes', 'mineralTypes', 'mineralPricingSettings', 'moonMineralTypes', 'iceTypes', 'iceProductTypes', 'icePricingSettings', 'iceProductPrices', 'compressedGasTypes', 'gasPricingSettings', 'appraisalPayoutRules', 'uncompressedGasTypes', 'banners', 'adminContractCharacter', 'adminContracts', 'adminContractStatus', 'adminContractMessage', 'activeTab'));
     }
 
 

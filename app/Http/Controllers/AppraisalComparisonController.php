@@ -73,8 +73,10 @@ class AppraisalComparisonController extends Controller
                 ? $buybackUnit - $marketBaitersUnit : null;
             $differencePercentVsMarketBaiters = $differenceVsMarketBaiters !== null && $marketBaitersUnit > 0
                 ? ($differenceVsMarketBaiters / $marketBaitersUnit) * 100 : null;
-            $recommendedPayoutPercent = $holoUnit !== null && $holoUnit > 0 && $buybackLine
-                ? $this->targetPayoutPercent($holoUnit, $buybackLine) : null;
+            $recommendedHoloPayoutPercent = $holoUnit !== null && $holoUnit > 0 && $buybackLine
+                ? $this->targetPayoutPercent($holoUnit * 1.0005, $buybackLine, true) : null;
+            $recommendedMarketBaitersPayoutPercent = $marketBaitersUnit !== null && $marketBaitersUnit > 0 && $buybackLine
+                ? $this->targetPayoutPercent($marketBaitersUnit * 0.99, $buybackLine, false) : null;
 
             return [
                 'name' => $buybackLine['type_name'] ?? $holoLine['name'] ?? $marketBaitersLine['name'] ?? $inputLine['name'] ?? $key,
@@ -89,7 +91,8 @@ class AppraisalComparisonController extends Controller
                 'buyback_current_payout_percent' => isset($buybackLine['payout_percent']) ? (float) $buybackLine['payout_percent'] : null,
                 'buyback_base_value' => isset($buybackLine['line_value']) ? (float) $buybackLine['line_value'] : null,
                 'buyback_shipping_cost' => isset($buybackLine['payout_shipping_cost']) ? (float) $buybackLine['payout_shipping_cost'] : 0.0,
-                'recommended_payout_percent' => $recommendedPayoutPercent,
+                'recommended_holo_payout_percent' => $recommendedHoloPayoutPercent,
+                'recommended_marketbaiters_payout_percent' => $recommendedMarketBaitersPayoutPercent,
                 'buyback_missing_price_reason' => $missingPriceReason,
                 'difference_percent_vs_holo' => $differencePercentVsHolo,
                 'difference_percent_vs_marketbaiters' => $differencePercentVsMarketBaiters,
@@ -116,7 +119,8 @@ class AppraisalComparisonController extends Controller
         $data = $request->validate([
             'inventory' => ['required', 'string', 'max:50000'],
             'type_id' => ['required', 'integer', 'min:1'],
-            'holo_unit_payout' => ['required', 'numeric', 'gt:0'],
+            'target_source' => ['required', 'in:holo,marketbaiters'],
+            'benchmark_unit_payout' => ['required', 'numeric', 'gt:0'],
             'expected_payout_percent' => ['required', 'numeric', 'min:0.01', 'max:999.99'],
         ]);
 
@@ -142,9 +146,15 @@ class AppraisalComparisonController extends Controller
         $quantity = (int) ($line['quantity'] ?? 0);
         abort_if($baseValue <= 0 || $quantity <= 0, 422, 'EveBuyback could not calculate a usable payout base for this item.');
 
-        $holoUnitPayout = (float) $data['holo_unit_payout'];
-        $targetUnitPayout = $holoUnitPayout * 1.0005;
-        $nextPercent = $this->targetPayoutPercent($holoUnitPayout, $line);
+        $targetSource = $data['target_source'];
+        $benchmarkUnitPayout = (float) $data['benchmark_unit_payout'];
+        $marginPercent = $targetSource === 'holo' ? 0.05 : -1.0;
+        $targetUnitPayout = $benchmarkUnitPayout * ($targetSource === 'holo' ? 1.0005 : 0.99);
+        $nextPercent = $this->targetPayoutPercent(
+            $targetUnitPayout,
+            $line,
+            $targetSource === 'holo'
+        );
         abort_if($nextPercent === null, 422, 'EveBuyback could not calculate a usable payout percentage.');
         abort_if($nextPercent < 0.01 || $nextPercent > 999.99, 422, 'The target payout percentage is outside the supported range.');
 
@@ -155,7 +165,7 @@ class AppraisalComparisonController extends Controller
             ->first(['type_id', 'type_name']);
         abort_unless($item, 422, 'That item is no longer a published EVE item. Run the comparison again.');
 
-        DB::transaction(function () use ($request, $item, $nextPercent, $holoUnitPayout, $targetUnitPayout): void {
+        DB::transaction(function () use ($request, $item, $nextPercent, $targetSource, $benchmarkUnitPayout, $targetUnitPayout, $marginPercent): void {
             DB::table('appraisal_payout_rules')->updateOrInsert(
                 ['type_id' => (int) $item->type_id],
                 [
@@ -174,10 +184,11 @@ class AppraisalComparisonController extends Controller
                 'subject_id' => $item->type_id,
                 'details' => json_encode([
                     'item' => $item->type_name,
-                    'holo_unit_payout' => $holoUnitPayout,
+                    'target_source' => $targetSource,
+                    'benchmark_unit_payout' => $benchmarkUnitPayout,
                     'target_unit_payout' => $targetUnitPayout,
                     'saved_payout_percent' => $nextPercent,
-                    'margin_percent' => 0.05,
+                    'margin_percent' => $marginPercent,
                 ]),
                 'ip_address' => $request->ip(),
                 'created_at' => now(),
@@ -189,13 +200,15 @@ class AppraisalComparisonController extends Controller
             'saved' => true,
             'type_id' => (int) $item->type_id,
             'name' => $item->type_name,
+            'target_source' => $targetSource,
             'payout_percent' => $nextPercent,
             'target_unit_payout' => round($targetUnitPayout, 2),
-            'message' => $item->type_name . ' payout set to ' . number_format($nextPercent, 2) . '%, targeting 0.05% above Holo.',
+            'message' => $item->type_name . ' payout set to ' . number_format($nextPercent, 2) . '%, targeting '
+                . ($targetSource === 'holo' ? '0.05% above Holo.' : '1.00% below MarketBaiters.'),
         ]);
     }
 
-    private function targetPayoutPercent(float $holoUnitPayout, array $line): ?float
+    private function targetPayoutPercent(float $targetUnitPayout, array $line, bool $roundUp): ?float
     {
         $baseValue = (float) ($line['line_value'] ?? 0);
         $quantity = (int) ($line['quantity'] ?? 0);
@@ -203,13 +216,15 @@ class AppraisalComparisonController extends Controller
             return null;
         }
 
-        $targetTotalPayout = $holoUnitPayout * 1.0005 * $quantity;
+        $targetTotalPayout = $targetUnitPayout * $quantity;
         $shippingCost = (float) ($line['payout_shipping_cost'] ?? 0);
         $rawPercent = (($targetTotalPayout + $shippingCost) / $baseValue) * 100;
 
-        // Payout rules support two decimal places; round upward so the saved rate
-        // never falls below the requested 0.05% advantage over Holo.
-        return ceil($rawPercent * 100 - 1.0e-8) / 100;
+        // Payout rules support two decimal places. Round up for the Holo target
+        // and down for the MarketBaiters target to preserve each stated margin.
+        $scaledPercent = $rawPercent * 100;
+
+        return ($roundUp ? ceil($scaledPercent - 1.0e-8) : floor($scaledPercent + 1.0e-8)) / 100;
     }
 
     private function comparisonStatus(?float $difference): string
