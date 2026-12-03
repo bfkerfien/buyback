@@ -27,7 +27,7 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 @media(max-width:650px){body:before{background-size:34px 34px}}
  .eb-logo{display:block;height:auto;max-width:100%;object-fit:contain;filter:drop-shadow(0 0 18px rgba(18,216,242,.18))} .top .eb-logo{flex:0 1 auto} @media(max-width:650px){.eb-logo{max-width:72vw}}
 .site-header{display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap;padding:12px 16px;margin:0 0 22px;background:rgba(7,19,27,.94);border:1px solid #315665;border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,.28);position:relative;z-index:40}.site-brand{display:block;flex:0 1 250px}.site-header .eb-logo{display:block;width:250px;max-width:100%;height:auto}.site-nav{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}.site-nav>a{display:inline-flex;align-items:center;padding:9px 11px;border:1px solid #315665;border-radius:8px;text-decoration:none;color:#dffaff!important;font-size:13px;font-weight:700;background:#102630}.site-nav>a:hover{border-color:#62d9e9;background:#163440}.site-account{color:#9bb5bf;font-size:12px;padding:0 6px}.site-logout{margin:0}.site-logout button{padding:9px 12px;font-size:12px}@media(max-width:700px){.site-header{align-items:flex-start}.site-brand{flex-basis:180px}.site-header .eb-logo{width:180px}.site-nav{justify-content:flex-start;width:100%}}</style><link rel="icon" type="image/png" href="{{ asset('evebuyback-logo.png') }}">
-</head><body><main>
+<style>.comparison-manifest-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 18px;align-items:stretch}.comparison-manifest-grid>.panel{margin:18px 0;min-width:0}.comparison-manifest-grid textarea{min-width:0;resize:vertical}@media(max-width:950px){.comparison-manifest-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:700px){.comparison-manifest-grid{grid-template-columns:1fr}}</style></head><body><main>
 @include('partials.site-header')
 @php($activeCharacter = $user->characters->sortByDesc('last_authenticated_at')->first())
 
@@ -324,6 +324,7 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 </section>
 </section>
 <section class="tab-panel{{ $activeTab === 'tab-marketbaiters' ? ' active' : '' }}" id="tab-marketbaiters" role="tabpanel" @if($activeTab !== 'tab-marketbaiters') hidden @endif>
+<div class="comparison-manifest-grid">
 <section class="panel">
 <h2>Comparison Tool</h2>
 <h3>Prepare a 1,500-unit compressed ore and ice manifest</h3>
@@ -352,6 +353,7 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 {{ $item->type_name }}&#9;1000
 @endforeach</textarea>
 </section>
+</div>
 <section class="panel">
 <h2>Comparison Tool</h2>
 <p class="muted" style="line-height:1.7">Paste the item names and quantities once. Start comparison calculates EveBuyback's appraisal and submits the same items to Holo (evebb.eu) and MarketBaiters using BKG-Q2 as the sell spot.</p>
