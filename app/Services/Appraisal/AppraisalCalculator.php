@@ -2,6 +2,7 @@
 
 namespace App\Services\Appraisal;
 
+use App\Jobs\SendDiscordDefaultPayoutRuleNotification;
 use App\Services\Eve\ExcludedMissionOre;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -57,6 +58,17 @@ final class AppraisalCalculator
             if ($requiredCategoryName !== null && mb_strtolower((string) $type->category_name) !== mb_strtolower($requiredCategoryName)) {
                 if (!$ignoreNonMatching) $unresolved[] = $item['name'] . ' (not in the ' . $requiredCategoryName . ' category)';
                 continue;
+            }
+
+            $appraisalPayoutRule = $appraisalPayoutRules->get((int) $type->type_id);
+            if (!$appraisalPayoutRule) {
+                $appraisalPayoutRule = $this->createDefaultPayoutRule((int) $type->type_id, $type->type_name);
+                if (!$appraisalPayoutRule) {
+                    throw ValidationException::withMessages([
+                        'inventory' => $type->type_name . ' (type ID ' . $type->type_id . ') has no payout percentage in appraisal_payout_rules.',
+                    ]);
+                }
+                $appraisalPayoutRules->put((int) $type->type_id, $appraisalPayoutRule);
             }
 
             $pricingType = $type;
@@ -128,12 +140,6 @@ final class AppraisalCalculator
 
             // Every item type, including PI, gas, ice, minerals, ore and ships,
             // gets its payout percentage exclusively from appraisal_payout_rules.
-            $appraisalPayoutRule = $appraisalPayoutRules->get((int) $type->type_id);
-            if (!$appraisalPayoutRule) {
-                throw ValidationException::withMessages([
-                    'inventory' => $type->type_name . ' (type ID ' . $type->type_id . ') has no payout percentage in appraisal_payout_rules.',
-                ]);
-            }
             $rate = (float) $appraisalPayoutRule->payout_percent;
             $effectiveCategoryId = $pricingType->category_id;
             $effectiveCategoryName = $pricingType->category_name;
@@ -258,6 +264,28 @@ final class AppraisalCalculator
             'price' => (float) $row->buy_price,
             'observed_at' => $row->buy_observed_at,
         ];
+    }
+
+    private function createDefaultPayoutRule(int $typeId, string $typeName): ?object
+    {
+        $now = now();
+
+        $inserted = DB::table('appraisal_payout_rules')->insertOrIgnore([
+            'type_id' => $typeId,
+            'type_name' => $typeName,
+            'updated_by' => null,
+            'payout_percent' => 80.00,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        if ($inserted > 0) {
+            SendDiscordDefaultPayoutRuleNotification::dispatch($typeId, $typeName)->afterCommit();
+        }
+
+        return DB::table('appraisal_payout_rules')
+            ->where('type_id', $typeId)
+            ->first();
     }
 
     /** Read the current usable Jita buy price for this configured depth from market_price_current. */
