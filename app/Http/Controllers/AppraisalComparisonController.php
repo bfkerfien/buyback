@@ -97,7 +97,10 @@ class AppraisalComparisonController extends Controller
                 'difference_percent_vs_holo' => $differencePercentVsHolo,
                 'difference_percent_vs_marketbaiters' => $differencePercentVsMarketBaiters,
                 'status_vs_holo' => $this->comparisonStatus($differenceVsHolo),
-                'status_vs_marketbaiters' => $this->comparisonStatus($differenceVsMarketBaiters),
+                'status_vs_marketbaiters' => $this->marketBaitersComparisonStatus(
+                    $differenceVsMarketBaiters,
+                    $differencePercentVsMarketBaiters
+                ),
             ];
         })->values();
 
@@ -105,6 +108,11 @@ class AppraisalComparisonController extends Controller
             'pickup' => 'BKG-Q2',
             'buyback_higher_than_holo' => $rows->where('status_vs_holo', 'buyback_higher')->count(),
             'buyback_higher_than_marketbaiters' => $rows->where('status_vs_marketbaiters', 'buyback_higher')->count(),
+            'buyback_within_one_percent_of_marketbaiters' => $rows->filter(fn ($row) => in_array(
+                $row['status_vs_marketbaiters'],
+                ['buyback_higher', 'equal', 'within_one_percent'],
+                true
+            ))->count(),
             'rows' => $rows,
         ]);
     }
@@ -238,6 +246,23 @@ class AppraisalComparisonController extends Controller
         }
 
         return $difference > 0 ? 'buyback_higher' : 'competitor_higher';
+    }
+
+    private function marketBaitersComparisonStatus(?float $difference, ?float $differencePercent): string
+    {
+        if ($difference === null) {
+            return 'not_comparable';
+        }
+
+        if ($differencePercent !== null && $differencePercent >= -1.0 - 1.0e-8) {
+            if (abs($difference) < 0.005) {
+                return 'equal';
+            }
+
+            return $difference > 0 ? 'buyback_higher' : 'within_one_percent';
+        }
+
+        return $this->comparisonStatus($difference);
     }
 
     private function key(string $name): string

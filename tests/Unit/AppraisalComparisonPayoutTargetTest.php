@@ -33,4 +33,34 @@ class AppraisalComparisonPayoutTargetTest extends TestCase
 
         $this->assertSame(90.12, $percent);
     }
+
+    public function test_marketbaiters_within_one_percent_uses_the_fee_buffer_status(): void
+    {
+        $method = new ReflectionMethod(AppraisalComparisonController::class, 'marketBaitersComparisonStatus');
+        $method->setAccessible(true);
+
+        $status = $method->invoke(new AppraisalComparisonController(), -0.99, -0.99);
+
+        $this->assertSame('within_one_percent', $status);
+    }
+
+    public function test_marketbaiters_at_exactly_one_percent_below_stays_within_the_fee_buffer(): void
+    {
+        $method = new ReflectionMethod(AppraisalComparisonController::class, 'marketBaitersComparisonStatus');
+        $method->setAccessible(true);
+
+        $status = $method->invoke(new AppraisalComparisonController(), -1.0, -1.0);
+
+        $this->assertSame('within_one_percent', $status);
+    }
+
+    public function test_marketbaiters_more_than_one_percent_above_uses_competitor_status(): void
+    {
+        $method = new ReflectionMethod(AppraisalComparisonController::class, 'marketBaitersComparisonStatus');
+        $method->setAccessible(true);
+
+        $status = $method->invoke(new AppraisalComparisonController(), -1.01, -1.01);
+
+        $this->assertSame('competitor_higher', $status);
+    }
 }
