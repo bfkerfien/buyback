@@ -75,6 +75,12 @@
                     {{ $system->system_name }} · {{ ucfirst($system->status) }}{{ !$system->structure_coverage_complete ? ' · Structures limited' : '' }}
                     @if($system->scanned_at) · {{ \Illuminate\Support\Carbon::parse($system->scanned_at)->format('H:i:s') }} UTC @endif
                 </span>
+                @if($system->error_message)
+                    <details style="flex-basis:100%;margin:2px 0 8px 4px">
+                        <summary class="muted" style="cursor:pointer">{{ $system->system_name }} scan details</summary>
+                        <pre class="muted" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#09151c;border:1px solid #294a56;border-radius:8px;padding:10px;margin-top:8px">{{ $system->error_message }}</pre>
+                    </details>
+                @endif
             @endforeach
         </div>
         <p class="muted" style="margin-top:12px">The grid shows the best price in each monitored system. Click any price to open every public buy or sell order for that item across the Branch region. Private player-structure orders are shown only where the linked characters already have access.</p>
