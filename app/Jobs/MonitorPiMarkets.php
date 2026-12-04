@@ -30,11 +30,16 @@ class MonitorPiMarkets implements ShouldQueue
 
     public function handle(PiMarketMonitor $monitor): void
     {
-        $monitor->scan();
+        try {
+            $monitor->scan();
+        } finally {
+            Cache::forget('pi-market-scan-dispatch-lock');
+        }
     }
 
     public function failed(Throwable $exception): void
     {
+        Cache::forget('pi-market-scan-dispatch-lock');
         report($exception);
     }
 }
