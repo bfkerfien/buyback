@@ -207,6 +207,28 @@ final class PiMarketMonitor
             }
 
             $accessibleStructureErrors = array_merge($coverageErrors, $structureErrors);
+
+            // When the linked character's existing grant cannot expose private orders,
+            // retain recently observed owned orders so the price ownership indicator
+            // does not silently turn into a competitor/market colour.
+            $unavailableCharacterIds = collect($characterContexts)
+                ->filter(fn ($context) => empty($context['scopes_ok']))
+                ->map(fn ($context) => (int) ($context['character']->eve_character_id ?? 0))
+                ->filter()
+                ->all();
+            if ($unavailableCharacterIds) {
+                $cachedOwnOrders = DB::table('pi_market_orders')
+                    ->where('system_id', $system['system_id'])
+                    ->where('type_id', $items->pluck('type_id')->all() ?: [0])
+                    ->where('is_own_order', true)
+                    ->whereIn('character_id', $unavailableCharacterIds)
+                    ->where('observed_at', '>=', now()->subDays(7))
+                    ->get();
+                foreach ($cachedOwnOrders as $cachedOrder) {
+                    $rows[(int) $cachedOrder->order_id] = (array) $cachedOrder;
+                }
+            }
+
             foreach ($ownOrders as $order) {
                 if ((int) ($order['system_id'] ?? 0) !== $system['system_id']) continue;
                 $typeId = (int) $order['type_id'];
@@ -247,15 +269,16 @@ final class PiMarketMonitor
                 DB::table('pi_market_orders')->insert($chunk);
             }
 
-            $complete = count($accessibleStructureErrors) === 0;
-            $status = $complete ? 'complete' : 'partial';
+            // The regional NPC market request completed successfully. Private structure
+            // visibility is tracked separately and must not mark NPC station coverage partial.
+            $structureComplete = count($accessibleStructureErrors) === 0;
             $errorMessage = $accessibleStructureErrors
                 ? mb_substr(implode("\n", array_unique($accessibleStructureErrors)), 0, 4000)
                 : null;
 
             DB::table('pi_market_system_scans')->where('id', $scanId)->update([
-                'status' => $status,
-                'structure_coverage_complete' => $complete,
+                'status' => 'complete',
+                'structure_coverage_complete' => $structureComplete,
                 'order_count' => count($rows),
                 'error_message' => $errorMessage,
                 'last_success_at' => now(),
