@@ -120,6 +120,9 @@ final class PiMarketMonitor
                 $candidateStructures = $this->fetchKnownMarketStructures(
                     array_column($systems, 'system_id')
                 );
+                if (!$candidateStructures) {
+                    $structureCoverageErrors[] = 'The EVE Ref index returned no market-structure candidates for the monitored systems.';
+                }
 
                 foreach ($candidateStructures as $structureId => $candidate) {
                     $knownStructures[(int) $structureId] = [
