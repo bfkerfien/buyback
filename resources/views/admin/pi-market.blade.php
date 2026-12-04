@@ -26,6 +26,8 @@
         th{background:#0b1820;color:#a9c8d1;font-size:11px;text-transform:uppercase;letter-spacing:.05em}
         .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
         .price-link{background:none;color:#8de4a8;padding:0;border:0;text-decoration:underline;font:inherit;font-weight:800}
+        .price-link.buy-own-best{color:#9ed9ff}
+        .price-link.buy-own-outbid{color:#ff8f8f}
         .price-link.sell{color:#9ed9ff}
         .price-link:disabled{color:#78909a;text-decoration:none;cursor:default}
         tr:hover{background:rgba(98,217,233,.045)}
@@ -62,7 +64,7 @@
         </div>
         @foreach($characters as $character)
             @if(!$character['ready'])
-                <div class="notice">{{ $character['name'] }} needs to be linked or re-authorized. Use the “Link characters” link above and grant the requested market/structure scopes. </div>
+                <div class="notice">{{ $character['name'] }} does not currently have the existing market access needed for a complete PI Market scan. Buyback will not request additional EVE permissions.</div>
             @endif
         @endforeach
         <div class="system-row" style="margin-top:14px">
@@ -111,7 +113,7 @@
                                             @php($cell = $market[$tier][$item['type_id']][$system->system_name] ?? ['buy'=>null,'sell'=>null,'buy_count'=>0,'sell_count'=>0])
                                             <td class="num">
                                                 @if($cell['buy'] !== null)
-                                                    <button class="price-link" type="button" data-order-system="{{ $system->system_id }}" data-order-type="{{ $item['type_id'] }}" data-order-side="buy" title="{{ $cell['buy_count'] }} buy orders · {{ number_format($cell['buy_volume']) }} units">{{ number_format($cell['buy'], 2) }} ISK</button>
+                                                    <button class="price-link {{ ($cell['buy_ownership'] ?? 'market') === 'own_best' ? 'buy-own-best' : ((($cell['buy_ownership'] ?? 'market') === 'own_outbid') ? 'buy-own-outbid' : '') }}" type="button" data-order-system="{{ $system->system_id }}" data-order-type="{{ $item['type_id'] }}" data-order-side="buy" title="{{ $cell['buy_count'] }} buy orders · {{ number_format($cell['buy_volume']) }} units">{{ number_format($cell['buy'], 2) }} ISK</button>
                                                 @else
                                                     <button class="price-link" type="button" disabled>No buy</button>
                                                 @endif
