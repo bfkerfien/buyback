@@ -79,12 +79,14 @@ class PiMarketController extends Controller
                     $buyOwnership = !$bestBuy
                         ? 'none'
                         : ((bool) $bestBuy->is_own_order ? 'own_best' : ($hasOwnBuy ? 'own_outbid' : 'market'));
+                    $bestSell = $sells->sortBy('price')->first();
                     $market[$tier][$item['type_id']][$system->system_name] = [
                         'buy' => $bestBuy ? (float) $bestBuy->price : null,
                         'buy_ownership' => $buyOwnership,
                         'buy_count' => $buys->count(),
                         'buy_volume' => (int) $buys->sum('volume_remain'),
-                        'sell' => $sells->isNotEmpty() ? (float) $sells->min('price') : null,
+                        'sell' => $bestSell ? (float) $bestSell->price : null,
+                        'sell_ownership' => $bestSell && (bool) $bestSell->is_own_order ? 'own_best' : 'market',
                         'sell_count' => $sells->count(),
                         'sell_volume' => (int) $sells->sum('volume_remain'),
                     ];
