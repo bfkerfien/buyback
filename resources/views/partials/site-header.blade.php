@@ -70,6 +70,7 @@
     @if(auth()->user()->isAdmin())
         <nav class="site-nav site-admin-nav" aria-label="Administration navigation">
             <a href="{{ route('pi-planner.index') }}" @if(request()->routeIs('pi-planner.*')) aria-current="page" @endif>Planetary Industry</a>
+            <a href="{{ route('admin.pi-lucrativity.index') }}" @if(request()->routeIs('admin.pi-lucrativity.*')) aria-current="page" @endif>PI Lucrativity</a>
             <a href="{{ route('dashboard', ['tab' => 'tab-ore-refining']) }}">Ore Refining</a>
             <a href="{{ route('dashboard', ['tab' => 'tab-marketbaiters']) }}" @if(request()->routeIs('dashboard') && request('tab') === 'tab-marketbaiters') aria-current="page" @endif>Comparison Tool</a>
             <a href="{{ route('dashboard', ['tab' => 'tab-admin']) }}">Admin</a>

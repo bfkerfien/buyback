@@ -12,6 +12,7 @@ use App\Http\Controllers\BannerController;
 use App\Http\Controllers\OreValueController;
 use App\Http\Controllers\PayoutRuleController;
 use App\Http\Controllers\PiPlannerController;
+use App\Http\Controllers\PiLucrativityController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => auth()->check() ? redirect()->route('dashboard') : view('welcome', ['appName' => 'EveBuyback']))->name('home');
@@ -30,6 +31,9 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
     Route::get('/pi-planner', [PiPlannerController::class, 'index'])->middleware('admin')->name('pi-planner.index');
     Route::post('/pi-planner/p1-buy-rule', [PiPlannerController::class, 'setP1BuyRule'])->middleware('admin')->name('pi-planner.p1-buy-rule');
+    Route::get('/admin/pi-lucrativity', [PiLucrativityController::class, 'index'])->middleware('admin')->name('admin.pi-lucrativity.index');
+    Route::post('/admin/pi-lucrativity/refresh', [PiLucrativityController::class, 'refresh'])->middleware(['admin', 'throttle:6,1'])->name('admin.pi-lucrativity.refresh');
+    Route::get('/admin/pi-lucrativity/runs/{runId}', [PiLucrativityController::class, 'status'])->middleware('admin')->whereNumber('runId')->name('admin.pi-lucrativity.status');
     Route::get('/link-character/eve', [EveSsoController::class, 'linkCharacter'])->name('login.eve.link');
     Route::delete('/appraisals/{quote}', [AppraisalVisibilityController::class, 'destroy'])->whereNumber('quote')->name('appraisals.destroy');
     Route::delete('/appraisals/{quote}/hide', [AppraisalVisibilityController::class, 'hide'])->whereNumber('quote')->name('appraisals.hide');

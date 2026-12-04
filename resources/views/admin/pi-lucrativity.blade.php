@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>PI Lucrativity · EveBuyback</title>
+    <style>
+        :root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#071018;color:#eaf7f8}
+        *{box-sizing:border-box}
+        body{margin:0;padding:20px;background:radial-gradient(ellipse at 12% 8%,rgba(29,185,205,.16),transparent 34%),linear-gradient(135deg,#071018,#0a1821 54%,#080f16);min-height:100vh}
+        main{max-width:1320px;margin:auto}
+        .panel{background:rgba(16,30,39,.94);border:1px solid #294a56;border-radius:12px;padding:18px;margin:16px 0}
+        h1,h2{margin:0 0 8px;color:#f1fbfc}
+        .muted{color:#9bb5bf;font-size:13px;line-height:1.6}
+        .toolbar{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+        button{background:#ff9b45;color:#111820;border:0;border-radius:8px;padding:10px 15px;font-weight:800;cursor:pointer}
+        button:hover{background:#ffb36d}
+        button:disabled{opacity:.6;cursor:wait}
+        .status{min-height:22px;margin-top:10px;color:#9bb5bf;font-size:13px}
+        .table-wrap{overflow-x:auto}
+        table{width:100%;min-width:920px;border-collapse:collapse;font-size:13px}
+        th,td{padding:10px 12px;border-bottom:1px solid #294a56}
+        th{position:sticky;top:0;background:#0b1820;color:#a9c8d1;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+        .number{text-align:right;font-variant-numeric:tabular-nums}
+        tbody tr:hover{background:rgba(98,217,233,.05)}
+        .price{color:#8de4a8;font-weight:700}
+        .empty{padding:18px;color:#9bb5bf;text-align:center}
+        .footnote{margin-top:12px}
+        @media(max-width:650px){body{padding:10px}.panel{padding:13px}}
+    </style>
+</head>
+<body>
+<main>
+    @include('partials.site-header')
+
+    <section class="panel">
+        <div class="toolbar">
+            <div>
+                <h1>PI Lucrativity</h1>
+                <div class="muted">P1 commodity prices and market depth at Jita IV - Moon 4. Sorted by highest Jita buy price first.</div>
+            </div>
+            <form id="pi-lucrativity-refresh" method="post" action="{{ route('admin.pi-lucrativity.refresh') }}">
+                @csrf
+                <button id="pi-lucrativity-refresh-button" type="submit">Refresh P1 market data</button>
+            </form>
+        </div>
+        <div id="pi-lucrativity-status" class="status" role="status" aria-live="polite">
+            @if($latestRun)
+                Latest refresh: {{ ucfirst(str_replace('_', ' ', $latestRun->status)) }}
+                @if($latestRun->finished_at) · {{ \Illuminate\Support\Carbon::parse($latestRun->finished_at)->format('M j, Y H:i:s') }} @endif
+                @if($latestRun->status === 'running' || $latestRun->status === 'queued') · {{ number_format((int) $latestRun->processed_count) }}/{{ number_format((int) $latestRun->product_count) }} products @endif
+            @else
+                No P1 market query has been run yet. Press Refresh to queue one on Worker 4.
+            @endif
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>P1 commodity</th>
+                        <th class="number">Jita buy</th>
+                        <th class="number">Buy order volume</th>
+                        <th class="number">Jita sell</th>
+                        <th class="number">Sell order volume</th>
+                        <th class="number">Forge daily volume</th>
+                        <th>Market day</th>
+                        <th>Queried</th>
+                    </tr>
+                </thead>
+                <tbody id="pi-lucrativity-rows">
+                    @foreach($rows as $row)
+                        <tr>
+                            <td>{{ $row['name'] }}</td>
+                            <td class="number price">{{ $row['buy_price'] !== null ? number_format($row['buy_price'], 2) . ' ISK' : '—' }}</td>
+                            <td class="number">{{ $row['buy_volume'] !== null ? number_format($row['buy_volume']) : '—' }}</td>
+                            <td class="number">{{ $row['sell_price'] !== null ? number_format($row['sell_price'], 2) . ' ISK' : '—' }}</td>
+                            <td class="number">{{ $row['sell_volume'] !== null ? number_format($row['sell_volume']) : '—' }}</td>
+                            <td class="number">{{ $row['daily_volume'] !== null ? number_format($row['daily_volume']) : '—' }}</td>
+                            <td>{{ $row['daily_volume_date'] ?? '—' }}</td>
+                            <td>{{ $row['observed_at'] ? \Illuminate\Support\Carbon::parse($row['observed_at'])->format('M j H:i:s') : '—' }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+        <p class="muted footnote">Buy and sell order volumes are the remaining Jita IV - Moon 4 station order quantities. Daily traded volume is Forge region-wide, from the most recent completed ESI market-history day. Use the button to query all published P1 commodities; Worker 4 refreshes this table without reloading the page.</p>
+    </section>
+</main>
+<script>
+(() => {
+    const form = document.getElementById('pi-lucrativity-refresh');
+    const button = document.getElementById('pi-lucrativity-refresh-button');
+    const status = document.getElementById('pi-lucrativity-status');
+    const body = document.getElementById('pi-lucrativity-rows');
+    const numberFormat = new Intl.NumberFormat('en-US');
+    const priceFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    let pollTimer = null;
+
+    const setStatus = (message, color = '#9bb5bf') => {
+        status.textContent = message;
+        status.style.color = color;
+    };
+
+    const formatObservedAt = (value) => {
+        if (!value) return '—';
+        const date = new Date(value.includes('T') ? value : `${value.replace(' ', 'T')}Z`);
+        return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString();
+    };
+
+    const renderRows = (rows) => {
+        body.replaceChildren();
+        rows.forEach((row) => {
+            const tr = document.createElement('tr');
+            const values = [
+                [row.name, ''],
+                [row.buy_price == null ? '—' : `${priceFormat.format(row.buy_price)} ISK`, 'number price'],
+                [row.buy_volume == null ? '—' : numberFormat.format(row.buy_volume), 'number'],
+                [row.sell_price == null ? '—' : `${priceFormat.format(row.sell_price)} ISK`, 'number'],
+                [row.sell_volume == null ? '—' : numberFormat.format(row.sell_volume), 'number'],
+                [row.daily_volume == null ? '—' : numberFormat.format(row.daily_volume), 'number'],
+                [row.daily_volume_date || '—', ''],
+                [formatObservedAt(row.observed_at), ''],
+            ];
+            values.forEach(([value, className]) => {
+                const td = document.createElement('td');
+                td.textContent = value;
+                if (className) td.className = className;
+                tr.appendChild(td);
+            });
+            body.appendChild(tr);
+        });
+    };
+
+    const poll = async (runId) => {
+        try {
+            const response = await fetch(`{{ url('/admin/pi-lucrativity/runs') }}/${runId}`, {
+                credentials: 'same-origin',
+                headers: { Accept: 'application/json' },
+            });
+            const payload = await response.json();
+            if (!response.ok || !payload.ok) throw new Error(payload.message || 'Could not read refresh status.');
+
+            renderRows(payload.rows || []);
+            const run = payload.run;
+            if (run.status === 'queued' || run.status === 'running') {
+                setStatus(`Worker 4 ${run.status} · ${numberFormat.format(run.processed_count)} of ${numberFormat.format(run.product_count)} P1 commodities queried.`);
+                pollTimer = window.setTimeout(() => poll(runId), 1800);
+                return;
+            }
+
+            button.disabled = false;
+            button.textContent = 'Refresh P1 market data';
+            const finished = run.finished_at ? ` · ${formatObservedAt(run.finished_at)}` : '';
+            if (run.status === 'completed_with_errors') {
+                setStatus(`Refresh finished with ${numberFormat.format(run.error_count)} market-data errors${finished}. ${run.error_message || ''}`, '#ffbd75');
+            } else if (run.status === 'completed') {
+                setStatus(`Refresh complete · ${numberFormat.format(run.processed_count)} P1 commodities queried${finished}.`, '#8de4a8');
+            } else {
+                setStatus(`Refresh failed. ${run.error_message || 'Worker 4 did not complete the query.'}`, '#ffacac');
+            }
+        } catch (error) {
+            button.disabled = false;
+            button.textContent = 'Refresh P1 market data';
+            setStatus(error instanceof Error ? error.message : 'Could not refresh P1 market data.', '#ffacac');
+        }
+    };
+
+    form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (pollTimer) window.clearTimeout(pollTimer);
+        button.disabled = true;
+        button.textContent = 'Queueing…';
+        setStatus('Sending the P1 market query to Worker 4…');
+
+        try {
+            const response = await fetch(form.action, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    Accept: 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                body: new FormData(form),
+            });
+            const payload = await response.json();
+            if (!response.ok || !payload.ok) throw new Error(payload.message || 'Could not queue the P1 market query.');
+            button.textContent = 'Refreshing…';
+            poll(payload.run_id);
+        } catch (error) {
+            button.disabled = false;
+            button.textContent = 'Refresh P1 market data';
+            setStatus(error instanceof Error ? error.message : 'Could not queue the P1 market query.', '#ffacac');
+        }
+    });
+})();
+</script>
+</body>
+</html>
