@@ -11,6 +11,35 @@ use Illuminate\View\View;
 
 class PiLucrativityController extends Controller
 {
+    private const PLANET_TYPES = [
+        'barren' => ['key' => 'barren', 'name' => 'Barren', 'letter' => 'B'],
+        'gas' => ['key' => 'gas', 'name' => 'Gas', 'letter' => 'G'],
+        'ice' => ['key' => 'ice', 'name' => 'Ice', 'letter' => 'I'],
+        'lava' => ['key' => 'lava', 'name' => 'Lava', 'letter' => 'L'],
+        'oceanic' => ['key' => 'oceanic', 'name' => 'Oceanic', 'letter' => 'O'],
+        'plasma' => ['key' => 'plasma', 'name' => 'Plasma', 'letter' => 'P'],
+        'storm' => ['key' => 'storm', 'name' => 'Storm', 'letter' => 'S'],
+        'temperate' => ['key' => 'temperate', 'name' => 'Temperate', 'letter' => 'T'],
+    ];
+
+    private const P1_PLANET_TYPES = [
+        'Bacteria' => ['barren', 'ice', 'oceanic', 'temperate'],
+        'Biofuels' => ['barren', 'oceanic', 'temperate'],
+        'Biomass' => ['ice', 'oceanic'],
+        'Chiral Structures' => ['lava', 'plasma'],
+        'Electrolytes' => ['gas', 'storm'],
+        'Industrial Fibers' => ['temperate'],
+        'Oxidizing Compound' => ['gas'],
+        'Oxygen' => ['gas', 'ice', 'storm'],
+        'Plasmoids' => ['lava', 'plasma', 'storm'],
+        'Precious Metals' => ['barren', 'plasma'],
+        'Proteins' => ['oceanic', 'temperate'],
+        'Reactive Metals' => ['barren', 'gas', 'lava', 'plasma', 'storm'],
+        'Silicon' => ['lava'],
+        'Toxic Metals' => ['ice', 'lava', 'plasma'],
+        'Water' => ['barren', 'gas', 'ice', 'oceanic', 'storm', 'temperate'],
+    ];
+
     public function index(): View
     {
         $latestRun = DB::table('pi_lucrativity_runs')->orderByDesc('id')->first();
@@ -25,6 +54,7 @@ class PiLucrativityController extends Controller
             'latestCompletedRun' => $latestCompletedRunId
                 ? DB::table('pi_lucrativity_runs')->where('id', $latestCompletedRunId)->first()
                 : null,
+            'planetLegend' => array_values(self::PLANET_TYPES),
         ]);
     }
 
@@ -178,6 +208,7 @@ class PiLucrativityController extends Controller
                         'name' => $input->type_name,
                         'quantity' => (int) $input->quantity,
                         'selected' => (int) $input->type_id === (int) $typeId,
+                        'planet_types' => $this->planetBadges($input->type_name),
                         'buy_price' => $buyPrice,
                         'sell_price' => $sellPrice,
                     ];
@@ -274,6 +305,7 @@ class PiLucrativityController extends Controller
         return $rows->map(fn ($row) => [
             'type_id' => (int) $row->type_id,
             'name' => $row->type_name,
+            'planet_types' => $this->planetBadges($row->type_name),
             'buy_price' => $row->buy_price !== null ? (float) $row->buy_price : null,
             'buy_volume' => $row->buy_volume !== null ? (int) $row->buy_volume : null,
             'sell_price' => $row->sell_price !== null ? (float) $row->sell_price : null,
@@ -282,5 +314,13 @@ class PiLucrativityController extends Controller
             'daily_volume_date' => $row->daily_volume_date,
             'observed_at' => $row->observed_at,
         ])->all();
+    }
+
+    private function planetBadges(string $p1Name): array
+    {
+        return array_map(
+            fn (string $key) => self::PLANET_TYPES[$key],
+            self::P1_PLANET_TYPES[$p1Name] ?? []
+        );
     }
 }

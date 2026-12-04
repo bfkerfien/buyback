@@ -13,6 +13,18 @@
         h1,h2{margin:0 0 8px;color:#f1fbfc}
         .muted{color:#9bb5bf;font-size:13px;line-height:1.6}
         .toolbar{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+        .planet-legend{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
+        .planet-legend-label{font-size:12px;margin-right:2px}
+        .planet-badges{display:inline-flex;align-items:center;gap:3px;margin-left:7px;vertical-align:middle}
+        .planet-badge{display:inline-grid;place-items:center;width:19px;height:19px;border:1px solid rgba(255,255,255,.3);border-radius:3px;color:#071018;font-size:10px;font-weight:900;line-height:1;flex:0 0 19px}
+        .planet-badge--barren{background:#c28b54}
+        .planet-badge--gas{background:#75aaff}
+        .planet-badge--ice{background:#91e1ed}
+        .planet-badge--lava{background:#f07558}
+        .planet-badge--oceanic{background:#48c5b7}
+        .planet-badge--plasma{background:#d184e9}
+        .planet-badge--storm{background:#9ba9ca}
+        .planet-badge--temperate{background:#91c95d}
         button{background:#ff9b45;color:#111820;border:0;border-radius:8px;padding:10px 15px;font-weight:800;cursor:pointer}
         button:hover{background:#ffb36d}
         button:disabled{opacity:.6;cursor:wait}
@@ -46,6 +58,12 @@
             <div>
                 <h1>PI Lucrativity</h1>
                 <div class="muted">P1 commodity prices and market depth at Jita IV - Moon 4. Sorted by highest Jita buy price first. Click a P1 to see its P2 recipes.</div>
+                <div class="planet-legend" aria-label="Planet type legend">
+                    <span class="muted planet-legend-label">Planet types:</span>
+                    @foreach($planetLegend as $planet)
+                        <span class="planet-badge planet-badge--{{ $planet['key'] }}" title="{{ $planet['name'] }} planet" aria-label="{{ $planet['name'] }} planet">{{ $planet['letter'] }}</span>
+                    @endforeach
+                </div>
             </div>
             <form id="pi-lucrativity-refresh" method="post" action="{{ route('admin.pi-lucrativity.refresh') }}">
                 @csrf
@@ -78,7 +96,15 @@
                 <tbody id="pi-lucrativity-rows">
                     @foreach($rows as $row)
                         <tr data-p1-type-id="{{ $row['type_id'] }}" tabindex="0" aria-expanded="false" aria-label="Show P2 recipes using {{ $row['name'] }}">
-                            <td>{{ $row['name'] }}</td>
+                            <td>{{ $row['name'] }}
+                                @if($row['planet_types'])
+                                    <span class="planet-badges" aria-label="Available planet types">
+                                        @foreach($row['planet_types'] as $planet)
+                                            <span class="planet-badge planet-badge--{{ $planet['key'] }}" title="{{ $planet['name'] }} planet" aria-label="{{ $planet['name'] }} planet">{{ $planet['letter'] }}</span>
+                                        @endforeach
+                                    </span>
+                                @endif
+                            </td>
                             <td class="number price">{{ $row['buy_price'] !== null ? number_format($row['buy_price'], 2) . ' ISK' : '—' }}</td>
                             <td class="number">{{ $row['buy_volume'] !== null ? number_format($row['buy_volume']) : '—' }}</td>
                             <td class="number">{{ $row['sell_price'] !== null ? number_format($row['sell_price'], 2) . ' ISK' : '—' }}</td>
@@ -116,6 +142,22 @@
         return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString();
     };
 
+    const appendPlanetBadges = (container, planets) => {
+        if (!Array.isArray(planets) || planets.length === 0) return;
+        const badges = document.createElement('span');
+        badges.className = 'planet-badges';
+        badges.setAttribute('aria-label', 'Available planet types');
+        planets.forEach((planet) => {
+            const badge = document.createElement('span');
+            badge.className = `planet-badge planet-badge--${planet.key}`;
+            badge.textContent = planet.letter;
+            badge.title = `${planet.name} planet`;
+            badge.setAttribute('aria-label', `${planet.name} planet`);
+            badges.appendChild(badge);
+        });
+        container.append(' ', badges);
+    };
+
     const renderRows = (rows) => {
         body.replaceChildren();
         rows.forEach((row) => {
@@ -138,6 +180,7 @@
                 const td = document.createElement('td');
                 td.textContent = value;
                 if (className) td.className = className;
+                if (className === '' && value === row.name) appendPlanetBadges(td, row.planet_types);
                 tr.appendChild(td);
             });
             body.appendChild(tr);
@@ -221,6 +264,7 @@
                         ingredient.textContent = `${numberFormat.format(input.quantity)} × ${input.name}`;
                         if (input.selected) ingredient.className = 'selected-input';
                         inputsCell.appendChild(ingredient);
+                        appendPlanetBadges(inputsCell, input.planet_types);
                     });
                     const productCell = document.createElement('td');
                     productCell.textContent = `${numberFormat.format(recipe.p2.quantity)} × ${recipe.p2.name}`;
