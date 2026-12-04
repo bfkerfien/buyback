@@ -69,8 +69,11 @@ class PiMarketController extends Controller
             foreach ($tierItems as $item) {
                 foreach ($systems as $system) {
                     $orders = $orderGroups->get((int) $system->system_id . ':' . $item['type_id'], collect());
-                    $buys = $orders->where('is_buy_order', true);
-                    $sells = $orders->where('is_buy_order', false);
+                    // Database drivers may hydrate BOOLEAN columns as 0/1 integers
+                    // or strings. Normalize explicitly so sell orders are not lost
+                    // by a strict boolean comparison in the collection filter.
+                    $buys = $orders->filter(fn ($order) => (int) $order->is_buy_order === 1);
+                    $sells = $orders->filter(fn ($order) => (int) $order->is_buy_order === 0);
                     $bestBuy = $buys->sortByDesc('price')->first();
                     $hasOwnBuy = $buys->contains(fn ($order) => (bool) $order->is_own_order);
                     $buyOwnership = !$bestBuy
