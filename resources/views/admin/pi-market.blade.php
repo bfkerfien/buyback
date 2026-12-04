@@ -72,12 +72,12 @@
         <div class="system-row" style="margin-top:14px">
             @foreach($systems as $system)
                 <span class="status-pill {{ $system->status === 'complete' ? 'status-good' : ($system->status === 'partial' ? 'status-warn' : 'status-bad') }}">
-                    {{ $system->system_name }} · {{ ucfirst($system->status) }}
+                    {{ $system->system_name }} · {{ ucfirst($system->status) }}{{ !$system->structure_coverage_complete ? ' · Structures limited' : '' }}
                     @if($system->scanned_at) · {{ \Illuminate\Support\Carbon::parse($system->scanned_at)->format('H:i:s') }} UTC @endif
                 </span>
             @endforeach
         </div>
-        <p class="muted" style="margin-top:12px">ESI market data is cached by CCP, so updates may lag by several minutes. A partial or stale scan is not treated as proof that a market has no orders.</p>
+        <p class="muted" style="margin-top:12px">The grid shows the best price in each monitored system. Click any price to open every public buy or sell order for that item across the Branch region. Private player-structure orders are shown only where the linked characters already have access.</p>
     </section>
 
     <section class="panel">
@@ -219,7 +219,7 @@
                 subtitle.textContent = payload.item + ' · ' + payload.region + ' region · selected price: ' + payload.system;
                 coverage.textContent = payload.structure_coverage_complete
                     ? 'Complete scan: NPC station orders and all structures accessible to the linked characters.'
-                    : 'Partial scan: some structure or character data was unavailable. An empty order book is not conclusive.';
+                    : 'Branch regional NPC orders loaded. Some player-structure orders may be unavailable because the linked characters do not have existing access.';
                 rows.replaceChildren();
                 loadedOrders = payload.orders || [];
                 activeSide = button.dataset.orderSide;
