@@ -187,8 +187,44 @@ final class PiMarketMonitor
                 $orders = $this->fetchCharacterOrders($context['token'], $context['character']);
                 foreach ($orders as $order) {
                     $typeId = (int) ($order['type_id'] ?? 0);
+                    if ($typeId < 1 || !$items->contains(fn ($item) => (int) $item->type_id === $typeId)) continue;
+
+                    // ESI character-order responses do not include system_id.
+                    // Resolve it from the order's location before filtering to
+                    // monitored systems; otherwise every active character order
+                    // is silently discarded.
                     $systemId = (int) ($order['system_id'] ?? 0);
-                    if ($typeId < 1 || $systemId < 1 || !$items->contains(fn ($item) => (int) $item->type_id === $typeId)) continue;
+                    $locationId = (int) ($order['location_id'] ?? 0);
+                    if ($systemId < 1 && $locationId > 1000000000000) {
+                        if (!is_array($knownStructures[$locationId]['details'] ?? null)) {
+                            foreach ($structureTokens as $structureToken) {
+                                try {
+                                    $details = $this->fetchStructureDetails($structureToken, $locationId);
+                                    $knownStructures[$locationId] = [
+                                        'details' => $details,
+                                        'tokens' => $structureTokens,
+                                        'system_id' => (int) ($details['solar_system_id'] ?? 0),
+                                    ];
+                                    break;
+                                } catch (Throwable $exception) {
+                                    // Try the other linked character's existing structure access.
+                                }
+                            }
+                        }
+                        $systemId = (int) ($knownStructures[$locationId]['details']['solar_system_id'] ?? 0);
+                    } elseif ($systemId < 1 && $locationId > 0) {
+                        try {
+                            $station = $this->publicClient()
+                                ->get("https://esi.evetech.net/latest/universe/stations/{$locationId}/")
+                                ->throw()->json();
+                            $systemId = (int) ($station['system_id'] ?? 0);
+                        } catch (Throwable $exception) {
+                            report($exception);
+                        }
+                    }
+
+                    if ($systemId < 1) continue;
+                    $order['system_id'] = $systemId;
                     $order['_character_id'] = (int) $context['character']->eve_character_id;
                     $ownOrders[] = $order;
                 }
