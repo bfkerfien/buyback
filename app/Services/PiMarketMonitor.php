@@ -19,11 +19,20 @@ final class PiMarketMonitor
 
     public function scan(): void
     {
-        $items = DB::table('worker_pi')
-            ->where('enabled', true)
-            ->join('eve_item_types', 'eve_item_types.type_id', '=', 'worker_pi.type_id')
-            ->orderBy('worker_pi.type_id')
-            ->get(['worker_pi.type_id', 'worker_pi.item_name']);
+        $items = DB::table('worker_pi as watch')
+            ->join('eve_item_types as type', 'type.type_id', '=', 'watch.type_id')
+            ->join('eve_item_groups as item_group', 'item_group.group_id', '=', 'type.group_id')
+            ->where('watch.enabled', true)
+            ->where('type.published', true)
+            ->where('item_group.category_id', 43)
+            ->where(function ($query) {
+                $query->where('item_group.group_name', 'like', '%Basic Commodit%')
+                    ->orWhere('item_group.group_name', 'like', '%Refined Commodit%')
+                    ->orWhere('item_group.group_name', 'like', '%Specialized Commodit%')
+                    ->orWhere('item_group.group_name', 'like', '%Advanced Commodit%');
+            })
+            ->orderBy('type.type_id')
+            ->get(['watch.type_id', 'type.type_name as item_name']);
 
         if ($items->isEmpty()) {
             throw new RuntimeException('worker_pi is empty. Run buyback:sync-worker-type-lists after importing PI schematics.');
@@ -270,7 +279,7 @@ final class PiMarketMonitor
             $ownId = (int) $own['order_id'];
             $best = $book->filter(fn ($row) => (int) $row['type_id'] === $typeId
                     && (bool) $row['is_buy_order']
-                    && (int) $row['order_id'] !== $ownId)
+                    && !(bool) $row['is_own_order'])
                 ->max('price');
             $isOutbid = $best !== null && (float) $best > (float) $own['price'];
             $previous = DB::table('pi_market_alert_states')->where('order_id', $ownId)->first();
@@ -293,7 +302,7 @@ final class PiMarketMonitor
             }
 
             $newOutbid = !$previous || !$previous->is_outbid
-                || (float) ($previous->competing_price ?? 0) !== (float) $best;
+                || (float) ($previous->competing_price ?? 0) < (float) $best;
             if (!$newOutbid || $webhook === '') continue;
 
             $response = Http::asJson()->withoutRedirecting()->timeout(10)->post($webhook, [
