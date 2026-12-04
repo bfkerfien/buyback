@@ -21,6 +21,10 @@ class SendPiMarketDailyReport extends Command
         }
 
         $systems = DB::table('pi_market_system_scans')->orderBy('system_name')->get();
+        if ($systems->isEmpty()) {
+            $this->error('No PI market systems are configured. Run the PI market migration first.');
+            return self::FAILURE;
+        }
         $staleBefore = now('UTC')->subMinutes(20);
         $missing = [];
         $unavailable = [];
@@ -48,6 +52,10 @@ class SendPiMarketDailyReport extends Command
                 })
                 ->orderBy('type.type_name')
                 ->get(['watch.type_id', 'type.type_name as item_name']);
+            if ($items->isEmpty()) {
+                $unavailable[] = $system->system_name . ': worker_pi contains no P1-P4 commodities';
+                continue;
+            }
             foreach ($items as $item) {
                 $hasBuy = DB::table('pi_market_orders')
                     ->where('system_id', $system->system_id)
@@ -71,7 +79,7 @@ class SendPiMarketDailyReport extends Command
             ? array_map(fn (string $line) => '• ' . $line, $missing)
             : ($unavailable
                 ? ['No missing-order determination was made for systems with incomplete or stale market coverage.']
-                : ['All monitored PI item/system pairs have at least one active buy order in the last complete scan.']);
+                : ['All monitored PI item/system pairs have at least one active buy order in NPC markets or structures visible to the linked characters.']);
         $chunks = array_chunk($lines, 45);
         $embeds = [];
         foreach ($chunks as $index => $chunk) {
