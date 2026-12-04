@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>PI Market · EveBuyback</title>
+    <style>
+        :root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#071018;color:#eaf7f8}
+        *{box-sizing:border-box}
+        body{margin:0;padding:20px;background:radial-gradient(ellipse at 12% 8%,rgba(29,185,205,.16),transparent 34%),linear-gradient(135deg,#071018,#0a1821 54%,#080f16);min-height:100vh}
+        main{max-width:1500px;margin:auto}
+        .panel{background:rgba(16,30,39,.94);border:1px solid #294a56;border-radius:12px;padding:18px;margin:16px 0}
+        h1,h2{margin:0 0 8px;color:#f1fbfc}
+        .muted{color:#9bb5bf;font-size:13px;line-height:1.6}
+        .character-row,.system-row,.tier-tabs{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
+        .status-pill{padding:6px 9px;border-radius:7px;border:1px solid #49616b;font-size:12px}
+        .status-good{color:#9fe7b0;border-color:#477b59}.status-bad{color:#ffb5a5;border-color:#92504b}.status-warn{color:#ffd28a;border-color:#896d3e}
+        .tier-tabs{margin:16px 0}
+        button{background:#ff9b45;color:#111820;border:0;border-radius:8px;padding:9px 13px;font-weight:800;cursor:pointer}
+        button:hover{background:#ffb36d}
+        .tier-tab{background:#102630;color:#dffaff;border:1px solid #315665}
+        .tier-tab[aria-selected=true]{background:linear-gradient(110deg,#62d9e9,#ffad58);color:#071018;border-color:#ffad58}
+        .table-wrap{overflow:auto}
+        table{width:100%;min-width:1000px;border-collapse:collapse;font-size:13px}
+        th,td{padding:10px 11px;border-bottom:1px solid #294a56;text-align:left}
+        th{background:#0b1820;color:#a9c8d1;font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+        .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+        .price-link{background:none;color:#8de4a8;padding:0;border:0;text-decoration:underline;font:inherit;font-weight:800}
+        .price-link.sell{color:#9ed9ff}
+        .price-link:disabled{color:#78909a;text-decoration:none;cursor:default}
+        tr:hover{background:rgba(98,217,233,.045)}
+        .empty{padding:20px;text-align:center;color:#9bb5bf}
+        .modal{position:fixed;inset:0;background:rgba(0,0,0,.72);display:none;align-items:center;justify-content:center;padding:18px;z-index:1000}
+        .modal.open{display:flex}
+        .modal-card{width:min(1100px,100%);max-height:88vh;overflow:auto;background:#0b1820;border:1px solid #42616c;border-radius:14px;padding:18px;box-shadow:0 20px 60px #000}
+        .modal-head{display:flex;justify-content:space-between;gap:12px;align-items:center}
+        .close{background:#29414b;color:#fff}
+        .notice{margin:12px 0;padding:10px 12px;border-radius:8px;background:#132a35;border:1px solid #315665;color:#c8e2e8;font-size:13px}
+        .order-own{color:#9fe7b0;font-weight:800}
+        @media(max-width:650px){body{padding:10px}.panel{padding:12px}}
+    </style>
+</head>
+<body>
+<main>
+    @include('partials.site-header')
+    <section class="panel">
+        <h1>PI Market</h1>
+        <p class="muted">Live PI buy and sell orders for P1–P4 across BKG-Q2, AH-B84 and 3T7-M8. The dedicated PI Market worker scans regional NPC station orders and player structures accessible to the linked characters.</p>
+        <div class="character-row">
+            @foreach($characters as $character)
+                <span class="status-pill {{ $character['ready'] ? 'status-good' : 'status-bad' }}">
+                    {{ $character['name'] }}:
+                    @if(!$character['linked'])
+                        Not linked
+                    @elseif($character['missing_scopes'])
+                        Re-link required
+                    @else
+                        ESI access ready
+                    @endif
+                </span>
+            @endforeach
+        </div>
+        @foreach($characters as $character)
+            @if(!$character['ready'])
+                <div class="notice">{{ $character['name'] }} needs to be linked or re-authorized. Use the “Link characters” link above and grant the requested market/structure scopes. </div>
+            @endif
+        @endforeach
+        <div class="system-row" style="margin-top:14px">
+            @foreach($systems as $system)
+                <span class="status-pill {{ $system->status === 'complete' ? 'status-good' : ($system->status === 'partial' ? 'status-warn' : 'status-bad') }}">
+                    {{ $system->system_name }} · {{ ucfirst($system->status) }}
+                    @if($system->scanned_at) · {{ \Illuminate\Support\Carbon::parse($system->scanned_at)->format('H:i:s') }} UTC @endif
+                </span>
+            @endforeach
+        </div>
+        <p class="muted" style="margin-top:12px">ESI market data is cached by CCP, so updates may lag by several minutes. A partial or stale scan is not treated as proof that a market has no orders.</p>
+    </section>
+
+    <section class="panel">
+        <div class="tier-tabs" role="tablist" aria-label="PI commodity tier">
+            @foreach(['P1','P2','P3','P4'] as $tier)
+                <button type="button" class="tier-tab" data-tier-tab="{{ $tier }}" role="tab" aria-selected="{{ $loop->first ? 'true' : 'false' }}">{{ $tier }} <span class="muted">({{ count($tiers[$tier] ?? []) }})</span></button>
+            @endforeach
+        </div>
+        @foreach(['P1','P2','P3','P4'] as $tier)
+            <div data-tier-panel="{{ $tier }}" @if(!$loop->first) hidden @endif>
+                <h2>{{ $tier }} commodities</h2>
+                @if(empty($tiers[$tier]))
+                    <div class="empty">No {{ $tier }} commodities are currently present in worker_pi. Run the worker-list synchronization after importing PI schematics.</div>
+                @else
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th rowspan="2">Commodity</th>
+                                    @foreach($systems as $system)
+                                        <th colspan="2">{{ $system->system_name }}</th>
+                                    @endforeach
+                                </tr>
+                                <tr>
+                                    @foreach($systems as $system)
+                                        <th class="num">Best buy</th><th class="num">Best sell</th>
+                                    @endforeach
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach($tiers[$tier] as $item)
+                                    <tr>
+                                        <td>{{ $item['name'] }}</td>
+                                        @foreach($systems as $system)
+                                            @php($cell = $market[$tier][$item['type_id']][$system->system_name] ?? ['buy'=>null,'sell'=>null,'buy_count'=>0,'sell_count'=>0])
+                                            <td class="num">
+                                                @if($cell['buy'] !== null)
+                                                    <button class="price-link" type="button" data-order-system="{{ $system->system_id }}" data-order-type="{{ $item['type_id'] }}" data-order-side="buy" title="{{ $cell['buy_count'] }} buy orders · {{ number_format($cell['buy_volume']) }} units">{{ number_format($cell['buy'], 2) }} ISK</button>
+                                                @else
+                                                    <button class="price-link" type="button" disabled>No buy</button>
+                                                @endif
+                                            </td>
+                                            <td class="num">
+                                                @if($cell['sell'] !== null)
+                                                    <button class="price-link sell" type="button" data-order-system="{{ $system->system_id }}" data-order-type="{{ $item['type_id'] }}" data-order-side="sell" title="{{ $cell['sell_count'] }} sell orders · {{ number_format($cell['sell_volume']) }} units">{{ number_format($cell['sell'], 2) }} ISK</button>
+                                                @else
+                                                    <button class="price-link sell" type="button" disabled>No sell</button>
+                                                @endif
+                                            </td>
+                                        @endforeach
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @endif
+            </div>
+        @endforeach
+    </section>
+</main>
+
+<div class="modal" id="pi-order-modal" role="dialog" aria-modal="true" aria-labelledby="pi-order-title">
+    <div class="modal-card">
+        <div class="modal-head">
+            <div><h2 id="pi-order-title">Market orders</h2><div class="muted" id="pi-order-subtitle"></div></div>
+            <button class="close" type="button" id="pi-order-close">Close</button>
+        </div>
+        <div class="notice" id="pi-order-coverage"></div>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Side</th><th>Location</th><th>Type</th><th class="num">Price</th><th class="num">Remaining</th><th>Issued</th><th>Owner</th></tr></thead>
+                <tbody id="pi-order-rows"><tr><td colspan="7" class="empty">Loading…</td></tr></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+(() => {
+    const orderUrlTemplate = @json($orderUrl);
+    const modal = document.getElementById('pi-order-modal');
+    const rows = document.getElementById('pi-order-rows');
+    const subtitle = document.getElementById('pi-order-subtitle');
+    const coverage = document.getElementById('pi-order-coverage');
+    const close = () => modal.classList.remove('open');
+    document.getElementById('pi-order-close').addEventListener('click', close);
+    modal.addEventListener('click', (event) => { if (event.target === modal) close(); });
+
+    document.querySelectorAll('[data-tier-tab]').forEach((tab) => {
+        tab.addEventListener('click', () => {
+            document.querySelectorAll('[data-tier-tab]').forEach((other) => other.setAttribute('aria-selected', String(other === tab)));
+            document.querySelectorAll('[data-tier-panel]').forEach((panel) => { panel.hidden = panel.dataset.tierPanel !== tab.dataset.tierTab; });
+        });
+    });
+
+    document.querySelectorAll('[data-order-system]').forEach((button) => {
+        button.addEventListener('click', async () => {
+            const url = orderUrlTemplate
+                .replace('__SYSTEM__', encodeURIComponent(button.dataset.orderSystem))
+                .replace('__TYPE__', encodeURIComponent(button.dataset.orderType));
+            modal.classList.add('open');
+            rows.innerHTML = '<tr><td colspan="7" class="empty">Loading EVE market orders…</td></tr>';
+            subtitle.textContent = 'Loading item and system…';
+            coverage.textContent = '';
+            try {
+                const response = await fetch(url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+                const payload = await response.json();
+                if (!response.ok) throw new Error(payload.message || 'Unable to load market orders.');
+                subtitle.textContent = payload.item + ' · ' + payload.system;
+                coverage.textContent = payload.structure_coverage_complete
+                    ? 'Complete scan: NPC station orders and all structures accessible to the linked characters.'
+                    : 'Partial scan: some structure or character data was unavailable. An empty order book is not conclusive.';
+                rows.replaceChildren();
+                const orders = payload.orders.filter((order) => button.dataset.orderSide === 'buy' ? order.is_buy_order : !order.is_buy_order);
+                if (!orders.length) {
+                    const tr = document.createElement('tr'); const td = document.createElement('td');
+                    td.colSpan = 7; td.className = 'empty'; td.textContent = 'No orders on this side in the latest scan.';
+                    tr.appendChild(td); rows.appendChild(tr); return;
+                }
+                orders.forEach((order) => {
+                    const tr = document.createElement('tr');
+                    const values = [
+                        order.is_buy_order ? 'BUY' : 'SELL',
+                        order.location_name || (order.location_type === 'structure' ? 'Player structure' : 'NPC station') + ' #' + order.location_id,
+                        order.location_type === 'structure' ? 'Structure' : 'NPC station',
+                        Number(order.price).toLocaleString('en-US', {minimumFractionDigits:2,maximumFractionDigits:2}) + ' ISK',
+                        Number(order.volume_remain).toLocaleString('en-US'),
+                        order.issued_at ? new Date(order.issued_at).toLocaleString() : '—',
+                        order.is_own_order ? 'Your order' : 'Market',
+                    ];
+                    values.forEach((value, index) => {
+                        const td = document.createElement('td'); td.textContent = value;
+                        if (index === 3 || index === 4) td.className = 'num';
+                        if (index === 6 && order.is_own_order) td.className = 'order-own';
+                        tr.appendChild(td);
+                    });
+                    rows.appendChild(tr);
+                });
+            } catch (error) {
+                rows.innerHTML = '<tr><td colspan="7" class="empty"></td></tr>';
+                rows.querySelector('.empty').textContent = error instanceof Error ? error.message : 'Unable to load market orders.';
+            }
+        });
+    });
+})();
+</script>
+</body>
+</html>
