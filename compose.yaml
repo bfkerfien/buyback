@@ -136,7 +136,7 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     env_file: .env
-    command: ["php", "artisan", "queue:work", "--queue=pi_market", "--tries=1", "--timeout=900", "--sleep=1"]
+    command: ["php", "artisan", "queue:work", "redis_pi_market", "--queue=pi_market", "--tries=1", "--timeout=900", "--sleep=1"]
     depends_on:
       db:
         condition: service_healthy
