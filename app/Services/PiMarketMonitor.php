@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\EveCharacter;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -91,66 +92,103 @@ final class PiMarketMonitor
         $systems = $this->resolveSystems();
         $knownStructures = [];
         $structureCoverageErrors = [];
-        $structureListingErrors = [];
+        $structureCoverageErrorsBySystem = [];
         $structureTokens = [];
-        $successfulStructureLists = 0;
+
+        foreach ($systems as $system) {
+            $structureCoverageErrorsBySystem[$system['system_id']] = [];
+        }
 
         foreach ($characterContexts as $name => $context) {
-            if (empty($context['structure_scopes_ok']) || empty($context['token'])) {
-                if (!empty($context['structure_error'])) $structureListingErrors[] = $name . ': ' . $context['structure_error'];
-                continue;
+            if (!empty($context['structure_scopes_ok']) && !empty($context['token'])) {
+                $structureTokens[] = $context['token'];
+            } elseif (!empty($context['structure_error'])) {
+                $structureCoverageErrors[] = $name . ': ' . $context['structure_error'];
             }
+        }
+        $structureTokens = array_values(array_unique($structureTokens));
 
-            $structureTokens[] = $context['token'];
+        if (!$structureTokens) {
+            $structureCoverageErrors[] = 'Neither linked character has a usable token with the existing structure scopes.';
+        } else {
             try {
-                $ids = $this->fetchAccessibleStructureIds($context['token']);
-                $successfulStructureLists++;
-                foreach ($ids as $structureId) {
-                    $structureId = (int) $structureId;
-                    $knownStructures[$structureId] = $knownStructures[$structureId] ?? ['details' => null, 'tokens' => []];
+                // ESI's /universe/structures/ endpoint lists only fully public
+                // structures. Use EVE Ref's maintained structure index to discover
+                // candidate market structures in the monitored systems, then verify
+                // each candidate using the user's own existing ESI tokens.
+                $candidateStructures = $this->fetchKnownMarketStructures(
+                    array_column($systems, 'system_id')
+                );
+
+                foreach ($candidateStructures as $structureId => $candidate) {
+                    $knownStructures[(int) $structureId] = [
+                        'details' => null,
+                        'tokens' => $structureTokens,
+                        'system_id' => (int) $candidate['solar_system_id'],
+                    ];
                 }
             } catch (Throwable $exception) {
-                $structureListingErrors[] = $name . ' structure list: ' . $exception->getMessage();
+                $structureCoverageErrors[] = 'Could not load the EVE Ref structure index: ' . $exception->getMessage();
                 report($exception);
             }
         }
 
-        // A successful structure-list response from either linked character is
-        // sufficient to establish the accessible-structure inventory. Do not mark
-        // every monitored system partial because the other character's list call
-        // failed; both accounts may have the same access, and one successful list
-        // already returned the inventory. Still report listing failures if neither
-        // account could provide an inventory.
-        if ($successfulStructureLists === 0) {
-            $structureCoverageErrors = $structureListingErrors ?: ['Neither linked character returned an accessible structure list.'];
-        }
-
-        // Use every linked character with the required existing scopes when reading
-        // each structure, not only the token belonging to the account that listed it.
-        // This lets the second approved character succeed if the first token's
-        // structure-detail request fails.
-        $structureTokens = array_values(array_unique($structureTokens));
-        foreach ($knownStructures as $structureId => &$structure) {
-            $structure['tokens'] = $structureTokens;
-        }
-        unset($structure);
-
+        // Verify candidate IDs against both linked characters. A candidate that
+        // neither character can resolve is not treated as an accessible structure;
+        // genuine ESI/server errors are retained against that structure's system.
         foreach (array_keys($knownStructures) as $structureId) {
             $lastStructureError = null;
+            $resolved = false;
+
             foreach ($structureTokens as $structureToken) {
                 try {
                     $knownStructures[$structureId]['details'] = $this->fetchStructureDetails($structureToken, (int) $structureId);
+                    $resolved = true;
                     break;
                 } catch (Throwable $exception) {
                     $lastStructureError = $exception->getMessage();
-                    report($exception);
+                    $status = method_exists($exception, 'response') && $exception->response()
+                        ? $exception->response()->status()
+                        : null;
+
+                    // 403/404 means this candidate is not visible to these
+                    // characters (or is stale in the third-party index), not that
+                    // every monitored system has incomplete coverage.
+                    if (!in_array($status, [403, 404], true)) {
+                        report($exception);
+                    }
                 }
             }
-            if (!$knownStructures[$structureId]['details']) {
-                $structureCoverageErrors[] = 'Structure ' . $structureId . ' is listed but could not be read by either linked character: ' . ($lastStructureError ?? 'unknown ESI error');
+
+            if (!$resolved && $lastStructureError) {
+                $status = null;
+                foreach ($structureTokens as $structureToken) {
+                    try {
+                        $this->fetchStructureDetails($structureToken, (int) $structureId);
+                        $status = 200;
+                        break;
+                    } catch (Throwable $exception) {
+                        $status = method_exists($exception, 'response') && $exception->response()
+                            ? $exception->response()->status()
+                            : null;
+                    }
+                }
+
+                if (!in_array($status, [403, 404], true)) {
+                    $systemId = (int) ($knownStructures[$structureId]['system_id'] ?? 0);
+                    if (isset($structureCoverageErrorsBySystem[$systemId])) {
+                        $structureCoverageErrorsBySystem[$systemId][] =
+                            'Structure ' . $structureId . ' could not be resolved: ' . $lastStructureError;
+                    }
+                }
             }
         }
 
+        $knownStructures = array_filter(
+            $knownStructures,
+            fn ($structure) => is_array($structure['details'] ?? null)
+                && (int) ($structure['details']['solar_system_id'] ?? 0) > 0
+        );
         $ownOrders = [];
         foreach ($characterContexts as $name => $context) {
             if (empty($context['character_orders_scope_ok']) || empty($context['token'])) continue;
@@ -170,7 +208,11 @@ final class PiMarketMonitor
         }
 
         foreach ($systems as $system) {
-            $this->scanSystem($system, $items, $characterContexts, $knownStructures, $ownOrders, $structureCoverageErrors);
+            $systemCoverageErrors = array_merge(
+                $structureCoverageErrors,
+                $structureCoverageErrorsBySystem[$system['system_id']] ?? []
+            );
+            $this->scanSystem($system, $items, $characterContexts, $knownStructures, $ownOrders, $systemCoverageErrors);
         }
     }
 
@@ -446,10 +488,42 @@ final class PiMarketMonitor
         return $resolved;
     }
 
-    private function fetchAccessibleStructureIds(string $token): array
+    private function fetchKnownMarketStructures(array $systemIds): array
     {
-        $response = $this->characterClient($token)->get('https://esi.evetech.net/latest/universe/structures/')->throw();
-        return array_values(array_unique(array_map('intval', $response->json() ?? [])));
+        $systemIds = array_fill_keys(array_map('intval', $systemIds), true);
+
+        $index = Cache::remember('eve-ref-structure-market-index-v1', now()->addHours(6), function (): array {
+            $response = Http::withHeaders([
+                'User-Agent' => config('buyback.eve_user_agent'),
+            ])->acceptJson()->timeout(90)->retry(2, 500)
+                ->get('https://data.everef.net/structures/structures-latest.v2.json')
+                ->throw()
+                ->json();
+
+            if (!is_array($response)) {
+                throw new RuntimeException('EVE Ref returned an invalid structure index.');
+            }
+
+            $structures = [];
+            foreach ($response as $id => $structure) {
+                if (!is_array($structure) || empty($structure['is_market_structure'])) {
+                    continue;
+                }
+
+                $structureId = (int) ($structure['structure_id'] ?? $id);
+                $systemId = (int) ($structure['solar_system_id'] ?? 0);
+                if ($structureId > 0 && $systemId > 0) {
+                    $structures[$structureId] = ['solar_system_id' => $systemId];
+                }
+            }
+
+            return $structures;
+        });
+
+        return array_filter(
+            $index,
+            fn ($structure) => isset($systemIds[(int) ($structure['solar_system_id'] ?? 0)])
+        );
     }
 
     private function fetchStructureDetails(string $token, int $structureId): array
