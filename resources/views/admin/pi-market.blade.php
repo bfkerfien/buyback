@@ -39,7 +39,7 @@
         .modal-head{display:flex;justify-content:space-between;gap:12px;align-items:center}
         .close{background:#29414b;color:#fff}
         .notice{margin:12px 0;padding:10px 12px;border-radius:8px;background:#132a35;border:1px solid #315665;color:#c8e2e8;font-size:13px}
-        .order-own{color:#9fe7b0;font-weight:800}
+        .order-own{color:#9ed9ff;font-weight:800}
         @media(max-width:650px){body{padding:10px}.panel{padding:12px}}
     </style>
 </head>
