@@ -12,8 +12,7 @@ use Illuminate\View\View;
 
 class PiMarketController extends Controller
 {
-    private const REQUIRED_SCOPES = [
-        'esi-markets.read_character_orders.v1',
+    private const STRUCTURE_REQUIRED_SCOPES = [
         'esi-markets.structure_markets.v1',
         'esi-universe.read_structures.v1',
     ];
@@ -25,7 +24,7 @@ class PiMarketController extends Controller
             $character = EveCharacter::where('name', $name)->first();
             $scopes = $character?->scopes ?? [];
             if (is_string($scopes)) $scopes = preg_split('/\s+/', $scopes, -1, PREG_SPLIT_NO_EMPTY);
-            $missing = array_values(array_diff(self::REQUIRED_SCOPES, is_array($scopes) ? $scopes : []));
+            $missing = array_values(array_diff(self::STRUCTURE_REQUIRED_SCOPES, is_array($scopes) ? $scopes : []));
 
             return [
                 'name' => $name,
