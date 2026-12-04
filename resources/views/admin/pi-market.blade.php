@@ -31,6 +31,10 @@
         .price-link.buy-own-outbid{color:#ff8f8f}
         .price-link.sell{color:#8de4a8}
         .price-link.sell.sell-own-best{color:#9ed9ff}
+        .price-comparison{display:inline-block;margin-left:5px;font-size:11px;font-weight:700;white-space:nowrap;color:#a9c8d1}
+        .price-comparison.below-jita{color:#8de4a8}
+        .price-comparison.above-jita{color:#ffbd83}
+        .price-comparison.unavailable{color:#78909a}
         .price-link:disabled{color:#78909a;text-decoration:none;cursor:default}
         tr:hover{background:rgba(98,217,233,.045)}
         .empty{padding:20px;text-align:center;color:#9bb5bf}
@@ -85,6 +89,7 @@
             @endforeach
         </div>
         <p class="muted" style="margin-top:12px">The grid shows the best price in each monitored system. Click any price to open every public buy or sell order for that item across the Branch region. Private player-structure orders are shown only where the linked characters already have access.</p>
+        <p class="muted">The percentage beside each price compares it with the same current Jita buy-price depth used by appraisals. A negative percentage means the local price is below Jita buy; a positive percentage means it is above. A dash means no current Jita reference is stored.</p>
     </section>
 
     <section class="panel">
@@ -119,10 +124,18 @@
                                     <tr>
                                         <td>{{ $item['name'] }}</td>
                                         @foreach($systems as $system)
-                                            @php($cell = $market[$tier][$item['type_id']][$system->system_name] ?? ['buy'=>null,'sell'=>null,'buy_count'=>0,'sell_count'=>0])
+                                            @php($cell = $market[$tier][$item['type_id']][$system->system_name] ?? ['buy'=>null,'sell'=>null,'buy_count'=>0,'sell_count'=>0,'jita_buy'=>null])
+                                            @php($jitaBuy = $cell['jita_buy'] ?? null)
+                                            @php($buyDelta = $cell['buy'] !== null && $jitaBuy !== null && $jitaBuy > 0 ? (($cell['buy'] - $jitaBuy) / $jitaBuy) * 100 : null)
+                                            @php($sellDelta = $cell['sell'] !== null && $jitaBuy !== null && $jitaBuy > 0 ? (($cell['sell'] - $jitaBuy) / $jitaBuy) * 100 : null)
                                             <td class="num">
                                                 @if($cell['buy'] !== null)
                                                     <button class="price-link {{ ($cell['buy_ownership'] ?? 'market') === 'own_best' ? 'buy-own-best' : ((($cell['buy_ownership'] ?? 'market') === 'own_outbid') ? 'buy-own-outbid' : '') }}" type="button" data-order-system="{{ $system->system_id }}" data-order-type="{{ $item['type_id'] }}" data-order-side="buy" title="{{ $cell['buy_count'] }} buy orders · {{ number_format($cell['buy_volume']) }} units">{{ number_format($cell['buy'], 2) }} ISK</button>
+                                                    @if($buyDelta !== null)
+                                                        <span class="price-comparison {{ $buyDelta < 0 ? 'below-jita' : ($buyDelta > 0 ? 'above-jita' : '') }}" title="Compared with Jita buy at {{ number_format($jitaBuy, 2) }} ISK">{{ $buyDelta > 0 ? '+' : '' }}{{ number_format($buyDelta, 1) }}%</span>
+                                                    @else
+                                                        <span class="price-comparison unavailable" title="No current appraisal Jita buy reference">—</span>
+                                                    @endif
                                                 @else
                                                     <button class="price-link" type="button" disabled>No buy</button>
                                                 @endif
@@ -130,6 +143,11 @@
                                             <td class="num">
                                                 @if($cell['sell'] !== null)
                                                     <button class="price-link sell {{ ($cell['sell_ownership'] ?? 'market') === 'own_best' ? 'sell-own-best' : '' }}" type="button" data-order-system="{{ $system->system_id }}" data-order-type="{{ $item['type_id'] }}" data-order-side="sell" title="{{ $cell['sell_count'] }} sell orders · {{ number_format($cell['sell_volume']) }} units">{{ number_format($cell['sell'], 2) }} ISK</button>
+                                                    @if($sellDelta !== null)
+                                                        <span class="price-comparison {{ $sellDelta < 0 ? 'below-jita' : ($sellDelta > 0 ? 'above-jita' : '') }}" title="Compared with Jita buy at {{ number_format($jitaBuy, 2) }} ISK">{{ $sellDelta > 0 ? '+' : '' }}{{ number_format($sellDelta, 1) }}%</span>
+                                                    @else
+                                                        <span class="price-comparison unavailable" title="No current appraisal Jita buy reference">—</span>
+                                                    @endif
                                                 @else
                                                     <button class="price-link sell" type="button" disabled>No sell</button>
                                                 @endif
