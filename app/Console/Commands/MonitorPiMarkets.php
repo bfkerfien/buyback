@@ -12,7 +12,17 @@ class MonitorPiMarkets extends Command
 
     public function handle(): int
     {
-        MonitorPiMarketsJob::dispatch();
+        if (!Cache::add('pi-market-scan-dispatch-lock', true, now()->addMinutes(20))) {
+            $this->line('A PI market scan is already queued or running; skipping this interval.');
+            return self::SUCCESS;
+        }
+
+        try {
+            MonitorPiMarketsJob::dispatch();
+        } catch (\\Throwable $exception) {
+            Cache::forget('pi-market-scan-dispatch-lock');
+            throw $exception;
+        }
         $this->info('PI market scan queued on the dedicated pi_market worker.');
 
         return self::SUCCESS;
