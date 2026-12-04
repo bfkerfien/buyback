@@ -101,8 +101,23 @@ class PiMarketController extends Controller
 
     public function refresh(): JsonResponse
     {
+        if (Cache::has('pi-market-scan-dispatch-lock')) {
+            $activeScan = DB::table('pi_market_system_scans')
+                ->where('status', 'running')
+                ->where('scanned_at', '>=', now()->subMinutes(20))
+                ->exists();
+
+            if ($activeScan) {
+                return response()->json(['message' => 'A PI market scan is actively running. Please wait for it to finish.'], 409);
+            }
+
+            // A dispatch lock without a recent running scan is stale (for example,
+            // a queued job whose worker was unavailable). Allow a manual retry.
+            Cache::forget('pi-market-scan-dispatch-lock');
+        }
+
         if (!Cache::add('pi-market-scan-dispatch-lock', true, now()->addMinutes(20))) {
-            return response()->json(['message' => 'A PI market scan is already queued or running.'], 409);
+            return response()->json(['message' => 'A PI market scan is being queued. Try again in a few seconds.'], 409);
         }
 
         try {
