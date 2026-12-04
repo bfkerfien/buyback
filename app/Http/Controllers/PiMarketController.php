@@ -99,6 +99,22 @@ class PiMarketController extends Controller
         ]);
     }
 
+    public function refresh(): JsonResponse
+    {
+        if (!Cache::add('pi-market-scan-dispatch-lock', true, now()->addMinutes(20))) {
+            return response()->json(['message' => 'A PI market scan is already queued or running.'], 409);
+        }
+
+        try {
+            MonitorPiMarkets::dispatch();
+        } catch (\Throwable $exception) {
+            Cache::forget('pi-market-scan-dispatch-lock');
+            throw $exception;
+        }
+
+        return response()->json(['message' => 'PI market scan queued on the dedicated PI worker.']);
+    }
+
     public function orders(int $systemId, int $typeId): JsonResponse
     {
         $system = DB::table('pi_market_system_scans')->where('system_id', $systemId)->first();
