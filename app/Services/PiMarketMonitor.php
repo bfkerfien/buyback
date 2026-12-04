@@ -12,11 +12,11 @@ use Throwable;
 final class PiMarketMonitor
 {
     private const SYSTEM_NAMES = ['BKG-Q2', 'AH-B84', '3T7-M8'];
-    private const REQUIRED_SCOPES = [
-        'esi-markets.read_character_orders.v1',
+    private const STRUCTURE_REQUIRED_SCOPES = [
         'esi-markets.structure_markets.v1',
         'esi-universe.read_structures.v1',
     ];
+    private const CHARACTER_ORDERS_SCOPE = 'esi-markets.read_character_orders.v1';
 
     public function scan(): void
     {
@@ -49,13 +49,20 @@ final class PiMarketMonitor
             if (is_string($scopes)) {
                 $scopes = preg_split('/\s+/', $scopes, -1, PREG_SPLIT_NO_EMPTY);
             }
-            $missing = array_values(array_diff(self::REQUIRED_SCOPES, is_array($scopes) ? $scopes : []));
-            if ($missing) {
+            $grantedScopes = is_array($scopes) ? $scopes : [];
+            $missingStructureScopes = array_values(array_diff(self::STRUCTURE_REQUIRED_SCOPES, $grantedScopes));
+            $hasCharacterOrdersScope = in_array(self::CHARACTER_ORDERS_SCOPE, $grantedScopes, true);
+
+            // Structure market access and personal order access are separate ESI
+            // permissions. A missing character-orders scope must not disable
+            // structure scans when the character already has structure access.
+            if ($missingStructureScopes && !$hasCharacterOrdersScope) {
                 $characterContexts[$name] = [
                     'character' => $character,
                     'token' => null,
-                    'scopes_ok' => false,
-                    'error' => 'Re-link ' . $name . ' with EVE SSO to grant: ' . implode(', ', $missing),
+                    'structure_scopes_ok' => false,
+                    'character_orders_scope_ok' => false,
+                    'structure_error' => 'Existing structure access is missing: ' . implode(', ', $missingStructureScopes),
                 ];
                 continue;
             }
@@ -64,15 +71,19 @@ final class PiMarketMonitor
                 $characterContexts[$name] = [
                     'character' => $character,
                     'token' => $this->validAccessToken($character),
-                    'scopes_ok' => true,
-                    'error' => null,
+                    'structure_scopes_ok' => !$missingStructureScopes,
+                    'character_orders_scope_ok' => $hasCharacterOrdersScope,
+                    'structure_error' => $missingStructureScopes
+                        ? 'Existing structure access is missing: ' . implode(', ', $missingStructureScopes)
+                        : null,
                 ];
             } catch (Throwable $exception) {
                 $characterContexts[$name] = [
                     'character' => $character,
                     'token' => null,
-                    'scopes_ok' => false,
-                    'error' => $name . ' token refresh failed: ' . $exception->getMessage(),
+                    'structure_scopes_ok' => false,
+                    'character_orders_scope_ok' => false,
+                    'structure_error' => $name . ' token refresh failed: ' . $exception->getMessage(),
                 ];
             }
         }
@@ -81,46 +92,44 @@ final class PiMarketMonitor
         $knownStructures = [];
         $structureCoverageErrors = [];
         foreach ($characterContexts as $name => $context) {
-            if (!$context['scopes_ok']) {
-                $structureCoverageErrors[] = $context['error'];
+            if (empty($context['structure_scopes_ok']) || empty($context['token'])) {
+                if (!empty($context['structure_error'])) $structureCoverageErrors[] = $name . ': ' . $context['structure_error'];
                 continue;
             }
 
             try {
                 $ids = $this->fetchAccessibleStructureIds($context['token']);
                 foreach ($ids as $structureId) {
-                    $knownStructures[(int) $structureId] = $knownStructures[(int) $structureId] ?? ['details' => null, 'token' => $context['token']];
+                    $structureId = (int) $structureId;
+                    $knownStructures[$structureId] = $knownStructures[$structureId] ?? ['details' => null, 'tokens' => []];
+                    $knownStructures[$structureId]['tokens'][] = $context['token'];
                 }
             } catch (Throwable $exception) {
                 $structureCoverageErrors[] = $name . ' structure list: ' . $exception->getMessage();
             }
         }
 
-        // Resolve accessible structure metadata once, then associate each structure with its system.
+        // Try both linked accounts for each structure. A structure visible to either
+        // account is sufficient to scan its market; one account's failed request
+        // must not prevent trying the other account's existing access.
         foreach (array_keys($knownStructures) as $structureId) {
-            $structureToken = $knownStructures[$structureId]['token'];
-            try {
-                $knownStructures[$structureId]['details'] = $this->fetchStructureDetails($structureToken, $structureId);
-            } catch (Throwable) {
-                foreach ($characterContexts as $context) {
-                    if (!$context['scopes_ok'] || $context['token'] === $structureToken) continue;
-                    try {
-                        $knownStructures[$structureId]['details'] = $this->fetchStructureDetails($context['token'], $structureId);
-                        $knownStructures[$structureId]['token'] = $context['token'];
-                        break;
-                    } catch (Throwable) {
-                        // Try the other linked character's structure authorization.
-                    }
+            foreach (array_unique($knownStructures[$structureId]['tokens']) as $structureToken) {
+                try {
+                    $knownStructures[$structureId]['details'] = $this->fetchStructureDetails($structureToken, $structureId);
+                    $knownStructures[$structureId]['token'] = $structureToken;
+                    break;
+                } catch (Throwable) {
+                    // Try the other linked character's existing structure access.
                 }
             }
             if (!$knownStructures[$structureId]['details']) {
-                $structureCoverageErrors[] = 'One or more accessible structures could not be read.';
+                $structureCoverageErrors[] = 'Structure ' . $structureId . ' is listed but could not be read by either linked character.';
             }
         }
 
         $ownOrders = [];
         foreach ($characterContexts as $name => $context) {
-            if (!$context['scopes_ok']) continue;
+            if (empty($context['character_orders_scope_ok']) || empty($context['token'])) continue;
             try {
                 $orders = $this->fetchCharacterOrders($context['token'], $context['character']);
                 foreach ($orders as $order) {
@@ -131,7 +140,8 @@ final class PiMarketMonitor
                     $ownOrders[] = $order;
                 }
             } catch (Throwable $exception) {
-                $structureCoverageErrors[] = $name . ' active orders: ' . $exception->getMessage();
+                // Personal order visibility is separate from structure-market coverage.
+                report($exception);
             }
         }
 
@@ -212,7 +222,7 @@ final class PiMarketMonitor
             // retain recently observed owned orders so the price ownership indicator
             // does not silently turn into a competitor/market colour.
             $unavailableCharacterIds = collect($characterContexts)
-                ->filter(fn ($context) => empty($context['scopes_ok']))
+                ->filter(fn ($context) => empty($context['character_orders_scope_ok']))
                 ->map(fn ($context) => (int) ($context['character']->eve_character_id ?? 0))
                 ->filter()
                 ->all();
@@ -286,7 +296,7 @@ final class PiMarketMonitor
             ]);
 
             // Do not send an outbid claim when any monitored structure/character data is incomplete.
-            if ($complete) {
+            if ($structureComplete && $ownOrders) {
                 $this->sendOutbidAlerts($system, $rows, $ownOrders, $items);
             }
         } catch (Throwable $exception) {
