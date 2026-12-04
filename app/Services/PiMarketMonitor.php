@@ -53,15 +53,15 @@ final class PiMarketMonitor
             $missingStructureScopes = array_values(array_diff(self::STRUCTURE_REQUIRED_SCOPES, $grantedScopes));
             $hasCharacterOrdersScope = in_array(self::CHARACTER_ORDERS_SCOPE, $grantedScopes, true);
 
-            // Structure market access and personal order access are separate ESI
-            // permissions. A missing character-orders scope must not disable
-            // structure scans when the character already has structure access.
-            if ($missingStructureScopes && !$hasCharacterOrdersScope) {
+            // Structure market access is governed only by the two structure
+            // scopes above. Personal character-order permission cannot substitute
+            // for either structure permission.
+            if ($missingStructureScopes) {
                 $characterContexts[$name] = [
                     'character' => $character,
                     'token' => null,
                     'structure_scopes_ok' => false,
-                    'character_orders_scope_ok' => false,
+                    'character_orders_scope_ok' => $hasCharacterOrdersScope,
                     'structure_error' => 'Existing structure access is missing: ' . implode(', ', $missingStructureScopes),
                 ];
                 continue;
@@ -91,39 +91,62 @@ final class PiMarketMonitor
         $systems = $this->resolveSystems();
         $knownStructures = [];
         $structureCoverageErrors = [];
+        $structureListingErrors = [];
+        $structureTokens = [];
+        $successfulStructureLists = 0;
+
         foreach ($characterContexts as $name => $context) {
             if (empty($context['structure_scopes_ok']) || empty($context['token'])) {
-                if (!empty($context['structure_error'])) $structureCoverageErrors[] = $name . ': ' . $context['structure_error'];
+                if (!empty($context['structure_error'])) $structureListingErrors[] = $name . ': ' . $context['structure_error'];
                 continue;
             }
 
+            $structureTokens[] = $context['token'];
             try {
                 $ids = $this->fetchAccessibleStructureIds($context['token']);
+                $successfulStructureLists++;
                 foreach ($ids as $structureId) {
                     $structureId = (int) $structureId;
                     $knownStructures[$structureId] = $knownStructures[$structureId] ?? ['details' => null, 'tokens' => []];
-                    $knownStructures[$structureId]['tokens'][] = $context['token'];
                 }
             } catch (Throwable $exception) {
-                $structureCoverageErrors[] = $name . ' structure list: ' . $exception->getMessage();
+                $structureListingErrors[] = $name . ' structure list: ' . $exception->getMessage();
+                report($exception);
             }
         }
 
-        // Try both linked accounts for each structure. A structure visible to either
-        // account is sufficient to scan its market; one account's failed request
-        // must not prevent trying the other account's existing access.
+        // A successful structure-list response from either linked character is
+        // sufficient to establish the accessible-structure inventory. Do not mark
+        // every monitored system partial because the other character's list call
+        // failed; both accounts may have the same access, and one successful list
+        // already returned the inventory. Still report listing failures if neither
+        // account could provide an inventory.
+        if ($successfulStructureLists === 0) {
+            $structureCoverageErrors = $structureListingErrors ?: ['Neither linked character returned an accessible structure list.'];
+        }
+
+        // Use every linked character with the required existing scopes when reading
+        // each structure, not only the token belonging to the account that listed it.
+        // This lets the second approved character succeed if the first token's
+        // structure-detail request fails.
+        $structureTokens = array_values(array_unique($structureTokens));
+        foreach ($knownStructures as $structureId => &$structure) {
+            $structure['tokens'] = $structureTokens;
+        }
+        unset($structure);
+
         foreach (array_keys($knownStructures) as $structureId) {
-            foreach (array_unique($knownStructures[$structureId]['tokens']) as $structureToken) {
+            foreach ($structureTokens as $structureToken) {
                 try {
-                    $knownStructures[$structureId]['details'] = $this->fetchStructureDetails($structureToken, $structureId);
-                    $knownStructures[$structureId]['token'] = $structureToken;
+                    $knownStructures[$structureId]['details'] = $this->fetchStructureDetails($structureToken, (int) $structureId);
                     break;
-                } catch (Throwable) {
-                    // Try the other linked character's existing structure access.
+                } catch (Throwable $exception) {
+                    $lastStructureError = $exception->getMessage();
+                    report($exception);
                 }
             }
             if (!$knownStructures[$structureId]['details']) {
-                $structureCoverageErrors[] = 'Structure ' . $structureId . ' is listed but could not be read by either linked character.';
+                $structureCoverageErrors[] = 'Structure ' . $structureId . ' is listed but could not be read by either linked character: ' . ($lastStructureError ?? 'unknown ESI error');
             }
         }
 
