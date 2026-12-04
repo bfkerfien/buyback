@@ -139,17 +139,21 @@ final class PiMarketMonitor
 
     private function scanSystem(array $system, $items, array $characterContexts, array $structures, array $ownOrders, array $coverageErrors): void
     {
-        $scanId = DB::table('pi_market_system_scans')->insertGetId([
-            'system_name' => $system['name'],
-            'system_id' => $system['system_id'],
-            'region_id' => $system['region_id'],
-            'status' => 'running',
-            'structure_coverage_complete' => false,
-            'order_count' => 0,
-            'scanned_at' => now(),
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        DB::table('pi_market_system_scans')->updateOrInsert(
+            ['system_name' => $system['name']],
+            [
+                'system_id' => $system['system_id'],
+                'region_id' => $system['region_id'],
+                'status' => 'running',
+                'structure_coverage_complete' => false,
+                'order_count' => 0,
+                'error_message' => null,
+                'scanned_at' => now(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]
+        );
+        $scanId = DB::table('pi_market_system_scans')->where('system_name', $system['name'])->value('id');
 
         try {
             $rows = [];
@@ -206,7 +210,7 @@ final class PiMarketMonitor
                 $item = $items->first(fn ($candidate) => (int) $candidate->type_id === $typeId);
                 if (!$item) continue;
                 $locationId = (int) ($order['location_id'] ?? 0);
-                $isStructure = isset($structures[$locationId]);
+                $isStructure = $locationId > 1000000000000 || isset($structures[$locationId]);
                 if ($isStructure && !isset($systemStructures[$locationId])) continue;
                 $rows[(int) $order['order_id']] = $this->normalizeOrder(
                     $order,
@@ -240,7 +244,7 @@ final class PiMarketMonitor
                 'updated_at' => now(),
             ]);
 
-            $this->sendOutbidAlerts($system, $rows, $ownOrders, $items);
+            // Do not send an outbid claim when any monitored structure/character data is incomplete.\n            if ($complete) {\n                $this->sendOutbidAlerts($system, $rows, $ownOrders, $items);\n            }
         } catch (Throwable $exception) {
             DB::table('pi_market_system_scans')->where('id', $scanId)->update([
                 'status' => 'failed',
@@ -376,11 +380,7 @@ final class PiMarketMonitor
         for ($page = 1; $page <= $pages; $page++) {
             $response = $client->get("https://esi.evetech.net/latest/markets/structures/{$structureId}/", ['page' => $page])->throw();
             $pages = min(1000, max(1, (int) $response->header('X-Pages', 1)));
-            foreach ($response->json() ?? [] as $order) {
-                $orders[] = $order;
-            }
-        }
-        return $orders;
+            foreach ($response->json() ?? [] as $order) {\n                $orders[] = $order;\n            }\n            usleep(100000);\n        }\n        return $orders;
     }
 
     private function fetchRegionalOrders(int $regionId, int $typeId): array
@@ -395,9 +395,7 @@ final class PiMarketMonitor
                 'page' => $page,
             ])->throw();
             $pages = min(1000, max(1, (int) $response->header('X-Pages', 1)));
-            foreach ($response->json() ?? [] as $order) $orders[] = $order;
-        }
-        return $orders;
+            foreach ($response->json() ?? [] as $order) $orders[] = $order;\n            usleep(100000);\n        }\n        return $orders;
     }
 
     private function fetchCharacterOrders(string $token, EveCharacter $character): array
