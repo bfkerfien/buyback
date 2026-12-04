@@ -99,17 +99,18 @@ final class PiMarketMonitor
             $structureCoverageErrorsBySystem[$system['system_id']] = [];
         }
 
+        $structureTokenErrors = [];
         foreach ($characterContexts as $name => $context) {
             if (!empty($context['structure_scopes_ok']) && !empty($context['token'])) {
                 $structureTokens[] = $context['token'];
             } elseif (!empty($context['structure_error'])) {
-                $structureCoverageErrors[] = $name . ': ' . $context['structure_error'];
+                $structureTokenErrors[] = $name . ': ' . $context['structure_error'];
             }
         }
         $structureTokens = array_values(array_unique($structureTokens));
 
         if (!$structureTokens) {
-            $structureCoverageErrors[] = 'Neither linked character has a usable token with the existing structure scopes.';
+            $structureCoverageErrors = $structureTokenErrors ?: ['Neither linked character has a usable token with the existing structure scopes.'];
         } else {
             try {
                 // ESI's /universe/structures/ endpoint lists only fully public
@@ -138,6 +139,7 @@ final class PiMarketMonitor
         // genuine ESI/server errors are retained against that structure's system.
         foreach (array_keys($knownStructures) as $structureId) {
             $lastStructureError = null;
+            $hadTransientError = false;
             $resolved = false;
 
             foreach ($structureTokens as $structureToken) {
@@ -155,31 +157,17 @@ final class PiMarketMonitor
                     // characters (or is stale in the third-party index), not that
                     // every monitored system has incomplete coverage.
                     if (!in_array($status, [403, 404], true)) {
+                        $hadTransientError = true;
                         report($exception);
                     }
                 }
             }
 
-            if (!$resolved && $lastStructureError) {
-                $status = null;
-                foreach ($structureTokens as $structureToken) {
-                    try {
-                        $this->fetchStructureDetails($structureToken, (int) $structureId);
-                        $status = 200;
-                        break;
-                    } catch (Throwable $exception) {
-                        $status = method_exists($exception, 'response') && $exception->response()
-                            ? $exception->response()->status()
-                            : null;
-                    }
-                }
-
-                if (!in_array($status, [403, 404], true)) {
-                    $systemId = (int) ($knownStructures[$structureId]['system_id'] ?? 0);
-                    if (isset($structureCoverageErrorsBySystem[$systemId])) {
-                        $structureCoverageErrorsBySystem[$systemId][] =
-                            'Structure ' . $structureId . ' could not be resolved: ' . $lastStructureError;
-                    }
+            if (!$resolved && $hadTransientError) {
+                $systemId = (int) ($knownStructures[$structureId]['system_id'] ?? 0);
+                if (isset($structureCoverageErrorsBySystem[$systemId])) {
+                    $structureCoverageErrorsBySystem[$systemId][] =
+                        'Structure ' . $structureId . ' could not be resolved: ' . $lastStructureError;
                 }
             }
         }
