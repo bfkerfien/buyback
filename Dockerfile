@@ -15,6 +15,7 @@ RUN apk add --no-cache icu-libs libzip oniguruma openssh-client \
 COPY . .
 COPY --from=vendor /app/vendor ./vendor
 RUN mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
+    && chmod -R a+rX /var/www/html \
     && chown -R www-data:www-data storage bootstrap/cache \
     && chmod -R ug+rwx storage bootstrap/cache
 RUN php artisan package:discover --ansi
