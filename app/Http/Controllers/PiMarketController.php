@@ -64,6 +64,28 @@ class PiMarketController extends Controller
             ->get()
             ->groupBy(fn ($order) => $order->system_id . ':' . $order->type_id);
 
+        // Use the exact current Jita buy-price depth used by AppraisalCalculator:
+        // configured market_order_depth, defaulting to 2,000 units.
+        $regionId = (string) config('buyback.region_id', '10000002');
+        $depths = DB::table('market_order_depth')
+            ->whereIn('type_id', $allIds ?: [0])
+            ->pluck('buy_depth', 'type_id');
+        $jitaSources = collect($allIds)->map(
+            fn ($typeId) => 'esi-jita-4-4-depth-' . max(1, (int) $depths->get($typeId, 2000))
+        )->unique()->values()->all();
+        $jitaPrices = DB::table('market_price_current')
+            ->where('region_id', $regionId)
+            ->whereIn('type_id', $allIds ?: [0])
+            ->whereIn('source', $jitaSources ?: ['esi-jita-4-4-depth-2000'])
+            ->whereNotNull('buy_price')
+            ->where('buy_price', '>', 0)
+            ->where(function ($query) {
+                $query->whereNull('buy_depth_null_count')
+                    ->orWhere('buy_depth_null_count', 0);
+            })
+            ->get(['type_id', 'source', 'buy_price', 'buy_observed_at'])
+            ->keyBy(fn ($row) => (int) $row->type_id . ':' . $row->source);
+
         $market = [];
         foreach ($tiers as $tier => $tierItems) {
             foreach ($tierItems as $item) {
@@ -80,7 +102,11 @@ class PiMarketController extends Controller
                         ? 'none'
                         : ((bool) $bestBuy->is_own_order ? 'own_best' : ($hasOwnBuy ? 'own_outbid' : 'market'));
                     $bestSell = $sells->sortBy('price')->first();
+                    $jitaSource = 'esi-jita-4-4-depth-' . max(1, (int) $depths->get($item['type_id'], 2000));
+                    $jitaReference = $jitaPrices->get($item['type_id'] . ':' . $jitaSource);
                     $market[$tier][$item['type_id']][$system->system_name] = [
+                        'jita_buy' => $jitaReference ? (float) $jitaReference->buy_price : null,
+                        'jita_buy_observed_at' => $jitaReference?->buy_observed_at,
                         'buy' => $bestBuy ? (float) $bestBuy->price : null,
                         'buy_ownership' => $buyOwnership,
                         'buy_count' => $buys->count(),
