@@ -132,16 +132,22 @@ final class PiMarketMonitor
                     ];
                 }
 
-                // Explicitly supplied BKG-Q2 market structure. EVE Ref's public
-                // index can omit private structures, so always verify this known ID
-                // directly with the linked characters' existing structure scopes.
-                $bkgSystemId = collect($systems)->firstWhere('name', 'BKG-Q2')['system_id'] ?? 0;
-                if ($bkgSystemId > 0) {
-                    $knownStructures[1032721770598] = [
-                        'details' => null,
-                        'tokens' => $structureTokens,
-                        'system_id' => (int) $bkgSystemId,
-                    ];
+                // Explicitly supplied market structures. EVE Ref's public index
+                // can omit private structures, so verify these known IDs directly
+                // with the linked characters' existing structure scopes.
+                $explicitStructures = [
+                    'BKG-Q2' => 1032721770598,
+                    '3T7-M8' => 1051567430261,
+                ];
+                foreach ($explicitStructures as $systemName => $structureId) {
+                    $systemId = (int) (collect($systems)->firstWhere('name', $systemName)['system_id'] ?? 0);
+                    if ($systemId > 0) {
+                        $knownStructures[$structureId] = [
+                            'details' => null,
+                            'tokens' => $structureTokens,
+                            'system_id' => $systemId,
+                        ];
+                    }
                 }
             } catch (Throwable $exception) {
                 $structureCoverageErrors[] = 'Could not load the EVE Ref structure index: ' . $exception->getMessage();
