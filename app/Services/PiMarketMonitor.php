@@ -232,6 +232,18 @@ final class PiMarketMonitor
                 );
             }
 
+            // Resolve NPC station names in one batch so the clickable order book is readable.
+            $locationNames = $this->resolveLocationNames(array_values(array_unique(array_filter(array_map(
+                fn (array $row) => $row['location_type'] === 'npc_station' ? (int) $row['location_id'] : 0,
+                array_values($rows)
+            ))));
+            foreach ($rows as &$row) {
+                if (!$row['location_name']) {
+                    $row['location_name'] = $locationNames[(int) $row['location_id']] ?? ('NPC station #' . $row['location_id']);
+                }
+            }
+            unset($row);
+
             // Replace the live system book only after the regional endpoint completed.
             DB::table('pi_market_orders')->where('system_id', $system['system_id'])->delete();
             foreach (array_chunk(array_values($rows), 500) as $chunk) {
@@ -417,6 +429,22 @@ final class PiMarketMonitor
             usleep(100000);
         }
         return $orders;
+    }
+
+    private function resolveLocationNames(array $locationIds): array
+    {
+        $names = [];
+        foreach (array_chunk($locationIds, 1000) as $chunk) {
+            try {
+                $response = $this->publicClient()->post('https://esi.evetech.net/latest/universe/names/', $chunk)->throw()->json();
+                foreach ($response ?? [] as $row) {
+                    if (isset($row['id'], $row['name'])) $names[(int) $row['id']] = (string) $row['name'];
+                }
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+        return $names;
     }
 
     private function fetchCharacterOrders(string $token, EveCharacter $character): array
