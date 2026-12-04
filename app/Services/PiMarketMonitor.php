@@ -86,7 +86,7 @@ final class PiMarketMonitor
             try {
                 $ids = $this->fetchAccessibleStructureIds($context['token']);
                 foreach ($ids as $structureId) {
-                    $knownStructures[(int) $structureId] = $knownStructures[(int) $structureId] ?? null;
+                    $knownStructures[(int) $structureId] = $knownStructures[(int) $structureId] ?? ['details' => null, 'token' => $context['token']];
                 }
             } catch (Throwable $exception) {
                 $structureCoverageErrors[] = $name . ' structure list: ' . $exception->getMessage();
@@ -95,17 +95,22 @@ final class PiMarketMonitor
 
         // Resolve accessible structure metadata once, then associate each structure with its system.
         foreach (array_keys($knownStructures) as $structureId) {
-            foreach ($characterContexts as $context) {
-                if (!$context['scopes_ok']) continue;
-                try {
-                    $details = $this->fetchStructureDetails($context['token'], $structureId);
-                    $knownStructures[$structureId] = $details;
-                    break;
-                } catch (Throwable) {
-                    // Another linked character may have access to this structure.
+            $structureToken = $knownStructures[$structureId]['token'];
+            try {
+                $knownStructures[$structureId]['details'] = $this->fetchStructureDetails($structureToken, $structureId);
+            } catch (Throwable) {
+                foreach ($characterContexts as $context) {
+                    if (!$context['scopes_ok'] || $context['token'] === $structureToken) continue;
+                    try {
+                        $knownStructures[$structureId]['details'] = $this->fetchStructureDetails($context['token'], $structureId);
+                        $knownStructures[$structureId]['token'] = $context['token'];
+                        break;
+                    } catch (Throwable) {
+                        // Try the other linked character's structure authorization.
+                    }
                 }
             }
-            if (!$knownStructures[$structureId]) {
+            if (!$knownStructures[$structureId]['details']) {
                 $structureCoverageErrors[] = 'One or more accessible structures could not be read.';
             }
         }
@@ -163,12 +168,13 @@ final class PiMarketMonitor
                 }
             }
 
-            $systemStructures = array_filter($structures, fn ($structure) => is_array($structure)
-                && (int) ($structure['solar_system_id'] ?? 0) === $system['system_id']);
+            $systemStructures = array_filter($structures, fn ($structure) => is_array($structure['details'] ?? null)
+                && (int) ($structure['details']['solar_system_id'] ?? 0) === $system['system_id']);
 
             $structureErrors = [];
             foreach ($systemStructures as $structureId => $details) {
-                $structureToken = $this->tokenForStructure($characterContexts, (int) $structureId);
+                $structureToken = $details['token'] ?? null;
+                $details = $details['details'];
                 if (!$structureToken) {
                     $structureErrors[] = 'No linked character can read structure ' . $structureId . '.';
                     continue;
@@ -207,7 +213,7 @@ final class PiMarketMonitor
                     $item->item_name,
                     $system,
                     $isStructure ? 'structure' : 'npc_station',
-                    $isStructure ? (string) ($structures[$locationId]['name'] ?? ('Structure ' . $locationId)) : null,
+                    $isStructure ? (string) ($structures[$locationId]['details']['name'] ?? ('Structure ' . $locationId)) : null,
                     true,
                     (int) $order['_character_id']
                 );
@@ -247,7 +253,7 @@ final class PiMarketMonitor
 
     private function sendOutbidAlerts(array $system, array $rows, array $ownOrders, $items): void
     {
-        $webhook = (string) config('services.discord.pi_market_webhook', '');
+        $webhook = (string) (config('services.discord.pi_market_webhook') ?: config('services.discord.contract_webhook', ''));
         $book = collect($rows);
         foreach ($ownOrders as $own) {
             if ((int) ($own['system_id'] ?? 0) !== $system['system_id'] || !($own['is_buy_order'] ?? false)) continue;
@@ -321,14 +327,6 @@ final class PiMarketMonitor
     private function characterName(int $characterId): string
     {
         return (string) (EveCharacter::where('eve_character_id', $characterId)->value('name') ?? ('Character ' . $characterId));
-    }
-
-    private function tokenForStructure(array $contexts, int $structureId): ?string
-    {
-        foreach ($contexts as $context) {
-            if ($context['scopes_ok']) return $context['token'];
-        }
-        return null;
     }
 
     private function resolveSystems(): array
