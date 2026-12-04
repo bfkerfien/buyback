@@ -262,16 +262,18 @@ final class PiMarketMonitor
 
         try {
             $rows = [];
+            $regionalStructureIds = [];
             foreach ($items as $item) {
                 $orders = $this->fetchRegionalOrders($system['region_id'], (int) $item->type_id);
                 foreach ($orders as $order) {
                     if ((int) ($order['system_id'] ?? 0) !== $system['system_id']) continue;
 
-                    // Regional ESI can include public ranged orders from Upwell
-                    // structures. Preserve their structure location instead of
-                    // labelling every regional result as an NPC station.
+                    // Regional ESI can expose public orders hosted in player
+                    // structures. Use those returned location IDs as a direct
+                    // discovery source; do not depend solely on EVE Ref's index.
                     $locationId = (int) ($order['location_id'] ?? 0);
                     $isStructure = $locationId > 1000000000000;
+                    if ($isStructure) $regionalStructureIds[$locationId] = true;
                     $structureName = $isStructure
                         ? (string) ($structures[$locationId]['details']['name'] ?? ('Player structure #' . $locationId))
                         : null;
@@ -287,10 +289,42 @@ final class PiMarketMonitor
                 }
             }
 
+            // Discover structures directly from live regional PI orders, then
+            // verify each ID with the linked characters' existing structure
+            // permissions. This recovers structures omitted by third-party indexes.
+            $structureTokens = collect($characterContexts)
+                ->filter(fn ($context) => !empty($context['structure_scopes_ok']) && !empty($context['token']))
+                ->pluck('token')->unique()->values()->all();
+            $structureDiscoveryErrors = [];
+            foreach (array_keys($regionalStructureIds) as $structureId) {
+                if (is_array($structures[$structureId]['details'] ?? null)) continue;
+                $lastStructureError = null;
+                foreach ($structureTokens as $structureToken) {
+                    try {
+                        $details = $this->fetchStructureDetails($structureToken, (int) $structureId);
+                        $structures[$structureId] = [
+                            'details' => $details,
+                            'tokens' => $structureTokens,
+                            'system_id' => (int) ($details['solar_system_id'] ?? $system['system_id']),
+                        ];
+                        break;
+                    } catch (Throwable $exception) {
+                        $lastStructureError = $exception->getMessage();
+                    }
+                }
+                if (!is_array($structures[$structureId]['details'] ?? null)) {
+                    $structureDiscoveryErrors[] = 'Regional PI order references structure ' . $structureId
+                        . ', but neither linked character could resolve it: '
+                        . ($lastStructureError ?: 'no usable existing structure token');
+                }
+            }
+
             $systemStructures = array_filter($structures, fn ($structure) => is_array($structure['details'] ?? null)
                 && (int) ($structure['details']['solar_system_id'] ?? 0) === $system['system_id']);
 
-            $structureErrors = [];
+            $structureErrors = $structureDiscoveryErrors;
+            $checkedStructureIds = array_fill_keys(array_keys($regionalStructureIds), true);
+            foreach (array_keys($systemStructures) as $structureId) $checkedStructureIds[$structureId] = true;
             foreach ($systemStructures as $structureId => $details) {
                 $structureTokens = array_values(array_unique($details['tokens'] ?? []));
                 $details = $details['details'];
@@ -395,14 +429,20 @@ final class PiMarketMonitor
             $sellCount = count($savedRows) - $buyCount;
             $structureOrderCount = count(array_filter($savedRows, fn ($row) => $row['location_type'] === 'structure'));
             $ownOrderCount = count(array_filter($savedRows, fn ($row) => (bool) $row['is_own_order']));
+            $systemOwnOrders = array_filter($ownOrders, fn ($order) => (int) ($order['system_id'] ?? 0) === $system['system_id']);
+            $characterOrderAccess = collect($characterContexts)->map(
+                fn ($context, $name) => $name . '=' . (!empty($context['character_orders_scope_ok']) && !empty($context['token']) ? 'available' : 'unavailable')
+            )->implode(', ');
             $diagnostic = sprintf(
-                'Scan counts: %d total orders (%d buy / %d sell); %d structure orders; %d owned orders; %d candidate structures checked.',
+                'Scan counts: %d total orders (%d buy / %d sell); %d structure orders; %d owned orders; %d candidate structures checked; %d active PI character orders returned; character-order access: %s.',
                 count($savedRows),
                 $buyCount,
                 $sellCount,
                 $structureOrderCount,
                 $ownOrderCount,
-                count($systemStructures)
+                count($checkedStructureIds),
+                count($systemOwnOrders),
+                $characterOrderAccess
             );
             $errorMessage = mb_substr(implode("\n", array_filter([
                 $diagnostic,
