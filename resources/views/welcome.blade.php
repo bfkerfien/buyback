@@ -38,7 +38,7 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 <li><strong>Appraisals only — do not create a contract.</strong> Buyback price settings are fluctuating. Submit your appraisal form and wait for us to review it and confirm whether the quoted values are approved before taking any further action. This is a temporary process.</li>
 </ol>
 </section>
-<section class="panel">
+<section class="panel" id="appraisal-form">
 <h2 style="margin:0 0 4px">Create an appraisal</h2><p class="muted">Paste item names and quantities from your inventory. Supported formats include EVE tab-separated exports, CSV, and “quantity x item name”.</p>
 @if($errors->any())<div class="error">@foreach($errors->all() as $error)<div>{{ $error }}</div>@endforeach</div>@endif
 <form method="post" action="{{ route('appraisals.store') }}">@csrf
