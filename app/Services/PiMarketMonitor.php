@@ -41,7 +41,7 @@ final class PiMarketMonitor
         foreach (['My Eve Online', 'Turaneau'] as $name) {
             $character = $characters->get($name);
             if (!$character) {
-                $characterContexts[$name] = ['character' => null, 'token' => null, 'scopes_ok' => false, 'error' => 'Character is not linked to Buyback.'];
+                $characterContexts[$name] = ['character' => null, 'token' => null, 'structure_scopes_ok' => false, 'character_orders_scope_ok' => false, 'structure_error' => 'Character is not linked to Buyback.'];
                 continue;
             }
 
@@ -190,29 +190,35 @@ final class PiMarketMonitor
 
             $structureErrors = [];
             foreach ($systemStructures as $structureId => $details) {
-                $structureToken = $details['token'] ?? null;
+                $structureTokens = array_values(array_unique($details['tokens'] ?? []));
                 $details = $details['details'];
-                if (!$structureToken) {
-                    $structureErrors[] = 'No linked character can read structure ' . $structureId . '.';
-                    continue;
-                }
-                try {
-                    $structureOrders = $this->fetchStructureOrders($structureToken, (int) $structureId);
-                    foreach ($structureOrders as $order) {
-                        $typeId = (int) ($order['type_id'] ?? 0);
-                        $item = $items->first(fn ($candidate) => (int) $candidate->type_id === $typeId);
-                        if (!$item) continue;
-                        $rows[(int) $order['order_id']] = $this->normalizeOrder(
-                            $order,
-                            $item->item_name,
-                            $system,
-                            'structure',
-                            (string) ($details['name'] ?? ('Structure ' . $structureId)),
-                            false
-                        );
+                $structureOrdersLoaded = false;
+                $lastStructureError = null;
+                foreach ($structureTokens as $structureToken) {
+                    try {
+                        $structureOrders = $this->fetchStructureOrders($structureToken, (int) $structureId);
+                        foreach ($structureOrders as $order) {
+                            $typeId = (int) ($order['type_id'] ?? 0);
+                            $item = $items->first(fn ($candidate) => (int) $candidate->type_id === $typeId);
+                            if (!$item) continue;
+                            $rows[(int) $order['order_id']] = $this->normalizeOrder(
+                                $order,
+                                $item->item_name,
+                                $system,
+                                'structure',
+                                (string) ($details['name'] ?? ('Structure ' . $structureId)),
+                                false
+                            );
+                        }
+                        $structureOrdersLoaded = true;
+                        break;
+                    } catch (Throwable $exception) {
+                        $lastStructureError = $exception->getMessage();
+                        // The second linked account may have access even if the first token fails.
                     }
-                } catch (Throwable $exception) {
-                    $structureErrors[] = 'Structure ' . $structureId . ': ' . $exception->getMessage();
+                }
+                if (!$structureOrdersLoaded) {
+                    $structureErrors[] = 'Structure ' . $structureId . ': ' . ($lastStructureError ?: 'no linked character token could read its market.');
                 }
             }
 
