@@ -29,7 +29,8 @@
         .price-link{background:none;color:#8de4a8;padding:0;border:0;text-decoration:underline;font:inherit;font-weight:800}
         .price-link.buy-own-best{color:#9ed9ff}
         .price-link.buy-own-outbid{color:#ff8f8f}
-        .price-link.sell{color:#9ed9ff}
+        .price-link.sell{color:#8de4a8}
+        .price-link.sell.sell-own-best{color:#9ed9ff}
         .price-link:disabled{color:#78909a;text-decoration:none;cursor:default}
         tr:hover{background:rgba(98,217,233,.045)}
         .empty{padding:20px;text-align:center;color:#9bb5bf}
@@ -39,7 +40,7 @@
         .modal-head{display:flex;justify-content:space-between;gap:12px;align-items:center}
         .close{background:#29414b;color:#fff}
         .notice{margin:12px 0;padding:10px 12px;border-radius:8px;background:#132a35;border:1px solid #315665;color:#c8e2e8;font-size:13px}
-        .order-own{color:#9ed9ff;font-weight:800}
+        .order-own{color:#8de4a8;font-weight:800}
         @media(max-width:650px){body{padding:10px}.panel{padding:12px}}
     </style>
 </head>
@@ -128,7 +129,7 @@
                                             </td>
                                             <td class="num">
                                                 @if($cell['sell'] !== null)
-                                                    <button class="price-link sell" type="button" data-order-system="{{ $system->system_id }}" data-order-type="{{ $item['type_id'] }}" data-order-side="sell" title="{{ $cell['sell_count'] }} sell orders · {{ number_format($cell['sell_volume']) }} units">{{ number_format($cell['sell'], 2) }} ISK</button>
+                                                    <button class="price-link sell {{ ($cell['sell_ownership'] ?? 'market') === 'own_best' ? 'sell-own-best' : '' }}" type="button" data-order-system="{{ $system->system_id }}" data-order-type="{{ $item['type_id'] }}" data-order-side="sell" title="{{ $cell['sell_count'] }} sell orders · {{ number_format($cell['sell_volume']) }} units">{{ number_format($cell['sell'], 2) }} ISK</button>
                                                 @else
                                                     <button class="price-link sell" type="button" disabled>No sell</button>
                                                 @endif
