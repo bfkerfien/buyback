@@ -236,7 +236,7 @@ final class PiMarketMonitor
             $locationNames = $this->resolveLocationNames(array_values(array_unique(array_filter(array_map(
                 fn (array $row) => $row['location_type'] === 'npc_station' ? (int) $row['location_id'] : 0,
                 array_values($rows)
-            ))));
+            )))));
             foreach ($rows as &$row) {
                 if (!$row['location_name']) {
                     $row['location_name'] = $locationNames[(int) $row['location_id']] ?? ('NPC station #' . $row['location_id']);
