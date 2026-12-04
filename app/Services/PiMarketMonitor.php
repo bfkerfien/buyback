@@ -220,7 +220,10 @@ final class PiMarketMonitor
                 if (!$item) continue;
                 $locationId = (int) ($order['location_id'] ?? 0);
                 $isStructure = $locationId > 1000000000000 || isset($structures[$locationId]);
-                if ($isStructure && !isset($systemStructures[$locationId])) continue;
+                if ($isStructure && !isset($systemStructures[$locationId])) {
+                    $accessibleStructureErrors[] = 'An active PI order is in a structure that neither linked character can currently read.';
+                    continue;
+                }
                 $rows[(int) $order['order_id']] = $this->normalizeOrder(
                     $order,
                     $item->item_name,
