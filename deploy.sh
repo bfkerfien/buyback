@@ -137,7 +137,24 @@ docker compose run --rm --no-deps app php -r 'require "vendor/autoload.php"; $ap
 printf '\nStarting application, web server, queue worker, worker_general, worker_pi, worker_pi_market, worker_ore, worker_4, and scheduler...\n'
 docker compose up -d --wait --scale worker=1
 
-printf '\nCaching production configuration and views...\n'
+printf '\\nRemoving retired worker containers from previous Compose layouts...\\n'
+# Remove only known legacy worker containers after the current Compose services
+# are healthy. Do not use --remove-orphans: phpMyAdmin is intentionally kept.
+legacy_worker_containers=(
+    buyback-pi-price-checker-1
+    buyback-market-price-checker-1
+    buyback-worker-pi-1
+    buyback-worker-prices-1
+    buyback-worker-special-1
+)
+for container in "${legacy_worker_containers[@]}"; do
+    if docker container inspect "$container" >/dev/null 2>&1; then
+        printf 'Removing retired container: %s\\n' "$container"
+        docker rm -f "$container" >/dev/null
+    fi
+done
+
+printf '\\nCaching production configuration and views...\\n'
 docker compose exec -T app php artisan config:cache
 docker compose exec -T app php artisan view:cache
 
