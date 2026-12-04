@@ -152,7 +152,7 @@ class PiMarketController extends Controller
                     foreach ($named ?? [] as $entry) {
                         if (isset($entry['id'], $entry['name'])) $names[(int) $entry['id']] = (string) $entry['name'];
                     }
-                } catch (\\Throwable) {
+                } catch (\Throwable) {
                     // Keep numeric fallbacks if ESI cannot resolve a location.
                 }
             }
