@@ -38,13 +38,6 @@ class PiMarketController extends Controller
             ->join('eve_item_groups as item_group', 'item_group.group_id', '=', 'type.group_id')
             ->where('watch.enabled', true)
             ->where('type.published', true)
-            ->where('item_group.category_id', 43)
-            ->where(function ($query) {
-                $query->where('item_group.group_name', 'like', '%Basic Commodit%')
-                    ->orWhere('item_group.group_name', 'like', '%Refined Commodit%')
-                    ->orWhere('item_group.group_name', 'like', '%Specialized Commodit%')
-                    ->orWhere('item_group.group_name', 'like', '%Advanced Commodit%');
-            })
             ->orderBy('type.type_name')
             ->get(['type.type_id', 'type.type_name', 'item_group.group_name']);
 
