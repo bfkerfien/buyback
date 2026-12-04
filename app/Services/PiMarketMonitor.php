@@ -136,6 +136,7 @@ final class PiMarketMonitor
         unset($structure);
 
         foreach (array_keys($knownStructures) as $structureId) {
+            $lastStructureError = null;
             foreach ($structureTokens as $structureToken) {
                 try {
                     $knownStructures[$structureId]['details'] = $this->fetchStructureDetails($structureToken, (int) $structureId);
