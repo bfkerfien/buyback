@@ -232,8 +232,7 @@ final class PiMarketMonitor
             $complete = count($accessibleStructureErrors) === 0;
             $status = $complete ? 'complete' : 'partial';
             $errorMessage = $accessibleStructureErrors
-                ? mb_substr(implode("
-", array_unique($accessibleStructureErrors)), 0, 4000)
+                ? mb_substr(implode("\n", array_unique($accessibleStructureErrors)), 0, 4000)
                 : null;
 
             DB::table('pi_market_system_scans')->where('id', $scanId)->update([
