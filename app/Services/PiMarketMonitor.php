@@ -198,6 +198,41 @@ final class PiMarketMonitor
             }
         }
 
+        // Character market orders are a direct source of structure IDs.
+        // EVE Ref's index is useful for discovery, but it cannot guarantee every
+        // private structure a linked character can access. Seed any structures
+        // hosting the two characters' active PI orders before scanning their books.
+        foreach ($ownOrders as $ownOrder) {
+            $locationId = (int) ($ownOrder['location_id'] ?? 0);
+            if ($locationId <= 1000000000000 || isset($knownStructures[$locationId])) {
+                continue;
+            }
+
+            $lastStructureError = null;
+            foreach ($structureTokens as $structureToken) {
+                try {
+                    $details = $this->fetchStructureDetails($structureToken, $locationId);
+                    $knownStructures[$locationId] = [
+                        'details' => $details,
+                        'tokens' => $structureTokens,
+                        'system_id' => (int) ($details['solar_system_id'] ?? $ownOrder['system_id'] ?? 0),
+                    ];
+                    break;
+                } catch (Throwable $exception) {
+                    $lastStructureError = $exception->getMessage();
+                }
+            }
+
+            if (!isset($knownStructures[$locationId])) {
+                $systemId = (int) ($ownOrder['system_id'] ?? 0);
+                if (isset($structureCoverageErrorsBySystem[$systemId])) {
+                    $structureCoverageErrorsBySystem[$systemId][] =
+                        'Own PI order is in structure ' . $locationId . ', but neither linked character could resolve it: '
+                        . ($lastStructureError ?: 'no usable structure token');
+                }
+            }
+        }
+
         foreach ($systems as $system) {
             $systemCoverageErrors = array_merge(
                 $structureCoverageErrors,
