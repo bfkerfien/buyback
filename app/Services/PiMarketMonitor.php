@@ -377,6 +377,8 @@ final class PiMarketMonitor
                 && (int) ($structure['details']['solar_system_id'] ?? 0) === $system['system_id']);
 
             $structureErrors = $structureDiscoveryErrors;
+            $structureOrderDiagnostics = [];
+            $itemsByTypeId = $items->keyBy(fn ($item) => (int) $item->type_id);
             $checkedStructureIds = array_fill_keys(array_keys($regionalStructureIds), true);
             foreach (array_keys($systemStructures) as $structureId) $checkedStructureIds[$structureId] = true;
             foreach ($systemStructures as $structureId => $details) {
@@ -387,10 +389,16 @@ final class PiMarketMonitor
                 foreach ($structureTokens as $structureToken) {
                     try {
                         $structureOrders = $this->fetchStructureOrders($structureToken, (int) $structureId);
+                        $matchedPiOrders = 0;
+                        $unmatchedTypeCounts = [];
                         foreach ($structureOrders as $order) {
                             $typeId = (int) ($order['type_id'] ?? 0);
-                            $item = $items->first(fn ($candidate) => (int) $candidate->type_id === $typeId);
-                            if (!$item) continue;
+                            $item = $itemsByTypeId->get($typeId);
+                            if (!$item) {
+                                $unmatchedTypeCounts[$typeId] = ($unmatchedTypeCounts[$typeId] ?? 0) + 1;
+                                continue;
+                            }
+                            $matchedPiOrders++;
                             $rows[(int) $order['order_id']] = $this->normalizeOrder(
                                 $order,
                                 $item->item_name,
@@ -400,6 +408,19 @@ final class PiMarketMonitor
                                 false
                             );
                         }
+                        arsort($unmatchedTypeCounts);
+                        $topUnmatchedTypes = array_slice($unmatchedTypeCounts, 0, 8, true);
+                        $structureOrderDiagnostics[] = sprintf(
+                            '%s [%d]: ESI returned %d orders; %d matched enabled worker_pi types; %d did not match. Top unmatched type IDs: %s.',
+                            (string) ($details['name'] ?? ('Structure ' . $structureId)),
+                            (int) $structureId,
+                            count($structureOrders),
+                            $matchedPiOrders,
+                            count($structureOrders) - $matchedPiOrders,
+                            $topUnmatchedTypes
+                                ? implode(', ', array_map(fn ($typeId, $count) => $typeId . ' (' . $count . ')', array_keys($topUnmatchedTypes), array_values($topUnmatchedTypes)))
+                                : 'none'
+                        );
                         $structureOrdersLoaded = true;
                         break;
                     } catch (Throwable $exception) {
@@ -488,7 +509,7 @@ final class PiMarketMonitor
                 fn ($context, $name) => $name . '=' . (!empty($context['character_orders_scope_ok']) && !empty($context['token']) ? 'available' : 'unavailable')
             )->implode(', ');
             $diagnostic = sprintf(
-                'Scan counts: %d total orders (%d buy / %d sell); %d structure orders; %d owned orders; %d candidate structures checked; %d active PI character orders returned; character-order access: %s.',
+                'Scan counts: %d total saved PI orders (%d buy / %d sell); %d structure PI orders; %d owned orders; %d candidate structures checked; %d active PI character orders returned; %d enabled worker_pi item types; character-order access: %s.',
                 count($savedRows),
                 $buyCount,
                 $sellCount,
@@ -496,8 +517,12 @@ final class PiMarketMonitor
                 $ownOrderCount,
                 count($checkedStructureIds),
                 count($systemOwnOrders),
+                $items->count(),
                 $characterOrderAccess
             );
+            if ($structureOrderDiagnostics) {
+                $diagnostic .= ' Structure fetch details: ' . implode(' | ', $structureOrderDiagnostics);
+            }
             $errorMessage = mb_substr(implode("\n", array_filter([
                 $diagnostic,
                 $accessibleStructureErrors ? implode("\n", array_unique($accessibleStructureErrors)) : null,
