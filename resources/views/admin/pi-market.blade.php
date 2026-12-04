@@ -3,6 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>PI Market · EveBuyback</title>
     <style>
         :root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#071018;color:#eaf7f8}
@@ -34,7 +35,7 @@
         .empty{padding:20px;text-align:center;color:#9bb5bf}
         .modal{position:fixed;inset:0;background:rgba(0,0,0,.72);display:none;align-items:center;justify-content:center;padding:18px;z-index:1000}
         .modal.open{display:flex}
-        .modal-card{width:min(1100px,100%);max-height:88vh;overflow:auto;background:#0b1820;border:1px solid #42616c;border-radius:14px;padding:18px;box-shadow:0 20px 60px #000}
+        .modal-card{width:min(1350px,100%);max-height:88vh;overflow:auto;background:#0b1820;border:1px solid #42616c;border-radius:14px;padding:18px;box-shadow:0 20px 60px #000}
         .modal-head{display:flex;justify-content:space-between;gap:12px;align-items:center}
         .close{background:#29414b;color:#fff}
         .notice{margin:12px 0;padding:10px 12px;border-radius:8px;background:#132a35;border:1px solid #315665;color:#c8e2e8;font-size:13px}
@@ -46,7 +47,8 @@
 <main>
     @include('partials.site-header')
     <section class="panel">
-        <h1>PI Market</h1>
+        <div class="modal-head"><h1>PI Market</h1><button type="button" id="pi-market-refresh">Refresh Scan</button></div>
+        <p class="muted" id="pi-market-refresh-status">Refresh the PI order scan on demand.</p>
         <p class="muted">Live PI buy and sell orders for P1–P4 across BKG-Q2, AH-B84 and 3T7-M8. The dedicated PI Market worker scans regional NPC station orders and player structures accessible to the linked characters.</p>
         <div class="character-row">
             @foreach($characters as $character)
@@ -144,9 +146,10 @@
             <button class="close" type="button" id="pi-order-close">Close</button>
         </div>
         <div class="notice" id="pi-order-coverage"></div>
+        <div class="tier-tabs"><button type="button" class="tier-tab" id="pi-show-buys" aria-selected="true">Buy Orders</button><button type="button" class="tier-tab" id="pi-show-sells" aria-selected="false">Sell Orders</button></div>
         <div class="table-wrap">
             <table>
-                <thead><tr><th>Side</th><th>Location</th><th>Type</th><th class="num">Price</th><th class="num">Remaining</th><th>Issued</th><th>Owner</th></tr></thead>
+                <thead><tr><th class="num">Price</th><th class="num">Volume</th><th>Location</th><th>Solar System</th><th>Range</th><th>Issued</th><th>Owner</th></tr></thead>
                 <tbody id="pi-order-rows"><tr><td colspan="7" class="empty">Loading…</td></tr></tbody>
             </table>
         </div>
@@ -156,10 +159,39 @@
 <script>
 (() => {
     const orderUrlTemplate = @json($orderUrl);
+    const refreshUrl = @json(route('admin.pi-market.refresh'));
+    const refreshButton = document.getElementById('pi-market-refresh');
+    const refreshStatus = document.getElementById('pi-market-refresh-status');
+    refreshButton.addEventListener('click', async () => {
+        refreshButton.disabled = true; refreshButton.textContent = 'Queueing…';
+        try {
+            const response = await fetch(refreshUrl, {method:'POST', headers:{Accept:'application/json', 'X-CSRF-TOKEN':document.querySelector('meta[name="csrf-token"]').content}, credentials:'same-origin'});
+            const payload = await response.json();
+            if (!response.ok) throw new Error(payload.message || 'Unable to queue scan.');
+            refreshStatus.textContent = payload.message + ' Reload this page after the worker completes to see refreshed prices.';
+        } catch (error) { refreshStatus.textContent = error instanceof Error ? error.message : 'Unable to queue scan.'; }
+        finally { refreshButton.disabled = false; refreshButton.textContent = 'Refresh Scan'; }
+    });
     const modal = document.getElementById('pi-order-modal');
     const rows = document.getElementById('pi-order-rows');
     const subtitle = document.getElementById('pi-order-subtitle');
     const coverage = document.getElementById('pi-order-coverage');
+    let loadedOrders = [];
+    let activeSide = 'buy';
+    const renderOrderSide = () => {
+        rows.replaceChildren();
+        const orders = loadedOrders.filter(order => activeSide === 'buy' ? order.is_buy_order : !order.is_buy_order);
+        if (!orders.length) { const tr=document.createElement('tr'); const td=document.createElement('td'); td.colSpan=7; td.className='empty'; td.textContent='No orders in the Branch region for this side.'; tr.appendChild(td); rows.appendChild(tr); return; }
+        orders.forEach(order => {
+            const tr=document.createElement('tr');
+            const range = order.range === 'station' ? 'Station' : (order.range === 'solarsystem' ? 'Solar system' : (order.range || '—'));
+            const values=[Number(order.price).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' ISK',Number(order.volume_remain).toLocaleString('en-US'),order.location_name || 'Market location',order.system_name || 'Unknown system',range,order.issued ? new Date(order.issued).toLocaleString() : '—',order.is_own_order ? 'Your order' : 'Market'];
+            values.forEach((value,index)=>{const td=document.createElement('td');td.textContent=value;if(index<2)td.className='num';if(index===6&&order.is_own_order)td.className='order-own';tr.appendChild(td);});
+            rows.appendChild(tr);
+        });
+    };
+    document.getElementById('pi-show-buys').addEventListener('click',()=>{activeSide='buy';document.getElementById('pi-show-buys').setAttribute('aria-selected','true');document.getElementById('pi-show-sells').setAttribute('aria-selected','false');renderOrderSide();});
+    document.getElementById('pi-show-sells').addEventListener('click',()=>{activeSide='sell';document.getElementById('pi-show-buys').setAttribute('aria-selected','false');document.getElementById('pi-show-sells').setAttribute('aria-selected','true');renderOrderSide();});
     const close = () => modal.classList.remove('open');
     document.getElementById('pi-order-close').addEventListener('click', close);
     modal.addEventListener('click', (event) => { if (event.target === modal) close(); });
@@ -177,43 +209,23 @@
                 .replace('__SYSTEM__', encodeURIComponent(button.dataset.orderSystem))
                 .replace('__TYPE__', encodeURIComponent(button.dataset.orderType));
             modal.classList.add('open');
-            rows.innerHTML = '<tr><td colspan="7" class="empty">Loading EVE market orders…</td></tr>';
+            rows.innerHTML = '<tr><td colspan="7" class="empty">Loading Branch regional market orders…</td></tr>';
             subtitle.textContent = 'Loading item and system…';
             coverage.textContent = '';
             try {
                 const response = await fetch(url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
                 const payload = await response.json();
                 if (!response.ok) throw new Error(payload.message || 'Unable to load market orders.');
-                subtitle.textContent = payload.item + ' · ' + payload.system;
+                subtitle.textContent = payload.item + ' · ' + payload.region + ' region · selected price: ' + payload.system;
                 coverage.textContent = payload.structure_coverage_complete
                     ? 'Complete scan: NPC station orders and all structures accessible to the linked characters.'
                     : 'Partial scan: some structure or character data was unavailable. An empty order book is not conclusive.';
                 rows.replaceChildren();
-                const orders = payload.orders.filter((order) => button.dataset.orderSide === 'buy' ? order.is_buy_order : !order.is_buy_order);
-                if (!orders.length) {
-                    const tr = document.createElement('tr'); const td = document.createElement('td');
-                    td.colSpan = 7; td.className = 'empty'; td.textContent = 'No orders on this side in the latest scan.';
-                    tr.appendChild(td); rows.appendChild(tr); return;
-                }
-                orders.forEach((order) => {
-                    const tr = document.createElement('tr');
-                    const values = [
-                        order.is_buy_order ? 'BUY' : 'SELL',
-                        order.location_name || (order.location_type === 'structure' ? 'Player structure' : 'NPC station') + ' #' + order.location_id,
-                        order.location_type === 'structure' ? 'Structure' : 'NPC station',
-                        Number(order.price).toLocaleString('en-US', {minimumFractionDigits:2,maximumFractionDigits:2}) + ' ISK',
-                        Number(order.volume_remain).toLocaleString('en-US'),
-                        order.issued_at ? new Date(String(order.issued_at).replace(' ', 'T') + 'Z').toLocaleString() : '—',
-                        order.is_own_order ? 'Your order' : 'Market',
-                    ];
-                    values.forEach((value, index) => {
-                        const td = document.createElement('td'); td.textContent = value;
-                        if (index === 3 || index === 4) td.className = 'num';
-                        if (index === 6 && order.is_own_order) td.className = 'order-own';
-                        tr.appendChild(td);
-                    });
-                    rows.appendChild(tr);
-                });
+                loadedOrders = payload.orders || [];
+                activeSide = button.dataset.orderSide;
+                document.getElementById('pi-show-buys').setAttribute('aria-selected', String(activeSide === 'buy'));
+                document.getElementById('pi-show-sells').setAttribute('aria-selected', String(activeSide === 'sell'));
+                renderOrderSide();
             } catch (error) {
                 rows.innerHTML = '<tr><td colspan="7" class="empty"></td></tr>';
                 rows.querySelector('.empty').textContent = error instanceof Error ? error.message : 'Unable to load market orders.';
