@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Jobs\MonitorPiMarkets as MonitorPiMarketsJob;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Cache;
 
 class MonitorPiMarkets extends Command
 {
@@ -19,7 +20,7 @@ class MonitorPiMarkets extends Command
 
         try {
             MonitorPiMarketsJob::dispatch();
-        } catch (\\Throwable $exception) {
+        } catch (\Throwable $exception) {
             Cache::forget('pi-market-scan-dispatch-lock');
             throw $exception;
         }
