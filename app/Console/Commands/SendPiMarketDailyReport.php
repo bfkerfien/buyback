@@ -75,8 +75,7 @@ class SendPiMarketDailyReport extends Command
         foreach ($chunks as $index => $chunk) {
             $embeds[] = [
                 'title' => $index === 0 ? 'Daily PI buy-order coverage' : 'Daily PI buy-order coverage (continued)',
-                'description' => mb_substr(implode("
-", $chunk), 0, 4000),
+                'description' => mb_substr(implode("\n", $chunk), 0, 4000),
                 'color' => $missing ? 16098851 : 5763719,
             ];
         }
