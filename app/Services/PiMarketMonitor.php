@@ -266,12 +266,22 @@ final class PiMarketMonitor
                 $orders = $this->fetchRegionalOrders($system['region_id'], (int) $item->type_id);
                 foreach ($orders as $order) {
                     if ((int) ($order['system_id'] ?? 0) !== $system['system_id']) continue;
+
+                    // Regional ESI can include public ranged orders from Upwell
+                    // structures. Preserve their structure location instead of
+                    // labelling every regional result as an NPC station.
+                    $locationId = (int) ($order['location_id'] ?? 0);
+                    $isStructure = $locationId > 1000000000000;
+                    $structureName = $isStructure
+                        ? (string) ($structures[$locationId]['details']['name'] ?? ('Player structure #' . $locationId))
+                        : null;
+
                     $rows[(int) $order['order_id']] = $this->normalizeOrder(
                         $order,
                         $item->item_name,
                         $system,
-                        'npc_station',
-                        null,
+                        $isStructure ? 'structure' : 'npc_station',
+                        $structureName,
                         false
                     );
                 }
@@ -380,9 +390,24 @@ final class PiMarketMonitor
             // The regional NPC market request completed successfully. Private structure
             // visibility is tracked separately and must not mark NPC station coverage partial.
             $structureComplete = count($accessibleStructureErrors) === 0;
-            $errorMessage = $accessibleStructureErrors
-                ? mb_substr(implode("\n", array_unique($accessibleStructureErrors)), 0, 4000)
-                : null;
+            $savedRows = array_values($rows);
+            $buyCount = count(array_filter($savedRows, fn ($row) => (bool) $row['is_buy_order']));
+            $sellCount = count($savedRows) - $buyCount;
+            $structureOrderCount = count(array_filter($savedRows, fn ($row) => $row['location_type'] === 'structure'));
+            $ownOrderCount = count(array_filter($savedRows, fn ($row) => (bool) $row['is_own_order']));
+            $diagnostic = sprintf(
+                'Scan counts: %d total orders (%d buy / %d sell); %d structure orders; %d owned orders; %d candidate structures checked.',
+                count($savedRows),
+                $buyCount,
+                $sellCount,
+                $structureOrderCount,
+                $ownOrderCount,
+                count($systemStructures)
+            );
+            $errorMessage = mb_substr(implode("\n", array_filter([
+                $diagnostic,
+                $accessibleStructureErrors ? implode("\n", array_unique($accessibleStructureErrors)) : null,
+            ])), 0, 4000);
 
             DB::table('pi_market_system_scans')->where('id', $scanId)->update([
                 'status' => 'complete',
@@ -518,7 +543,7 @@ final class PiMarketMonitor
     {
         $systemIds = array_fill_keys(array_map('intval', $systemIds), true);
 
-        $index = Cache::remember('eve-ref-structure-market-index-v1', now()->addHours(6), function (): array {
+        $index = Cache::remember('eve-ref-structure-market-index-v2', now()->addHours(6), function (): array {
             $response = Http::withHeaders([
                 'User-Agent' => config('buyback.eve_user_agent'),
             ])->acceptJson()->timeout(90)->retry(2, 500)
