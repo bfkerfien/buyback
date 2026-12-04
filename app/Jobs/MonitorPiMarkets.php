@@ -21,7 +21,7 @@ class MonitorPiMarkets implements ShouldQueue
 
     public function __construct()
     {
-        $this->onQueue('pi_market');
+        $this->onConnection('redis_pi_market')->onQueue('pi_market');
     }
 
     public function middleware(): array
