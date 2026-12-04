@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Jobs\RefreshPiLucrativity;
+use App\Services\LatestMarketPrices;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -93,7 +94,7 @@ class PiLucrativityController extends Controller
         ]);
     }
 
-    public function recipes(int $typeId): JsonResponse
+    public function recipes(int $typeId, LatestMarketPrices $latestMarketPrices): JsonResponse
     {
         $selected = DB::table('eve_item_types as type')
             ->join('eve_item_groups as item_group', 'item_group.group_id', '=', 'type.group_id')
@@ -142,10 +143,67 @@ class PiLucrativityController extends Controller
                 ])
                 ->groupBy('schematic_id');
 
-        return response()->json([
-            'ok' => true,
-            'selected_p1' => ['type_id' => (int) $selected->type_id, 'name' => $selected->type_name],
-            'recipes' => $recipes->map(fn ($recipe) => [
+        $priceTypeIds = $recipes->pluck('product_type_id')
+            ->merge($inputsBySchematic->flatten(1)->pluck('type_id'))
+            ->unique()
+            ->values()
+            ->all();
+        $marketPrices = $latestMarketPrices->forTypes($priceTypeIds, (string) config('buyback.region_id', '10000002'));
+        $latestCompletedRunId = DB::table('pi_lucrativity_runs')
+            ->whereIn('status', ['completed', 'completed_with_errors'])
+            ->orderByDesc('id')
+            ->value('id');
+        $p1Snapshots = $latestCompletedRunId && $priceTypeIds
+            ? DB::table('pi_lucrativity_snapshots')
+                ->where('run_id', $latestCompletedRunId)
+                ->whereIn('type_id', $priceTypeIds)
+                ->get(['type_id', 'buy_price', 'sell_price'])
+                ->keyBy('type_id')
+            : collect();
+
+        $recipeDetails = $recipes->map(function ($recipe) use ($inputsBySchematic, $p1Snapshots, $marketPrices, $typeId) {
+            $inputs = collect($inputsBySchematic->get($recipe->schematic_id, []))
+                ->map(function ($input) use ($p1Snapshots, $marketPrices, $typeId) {
+                    $snapshot = $p1Snapshots->get($input->type_id);
+                    $marketPrice = $marketPrices->get((int) $input->type_id);
+                    $buyPrice = $snapshot?->buy_price !== null
+                        ? (float) $snapshot->buy_price
+                        : ($marketPrice?->buy_price !== null ? (float) $marketPrice->buy_price : null);
+                    $sellPrice = $snapshot?->sell_price !== null
+                        ? (float) $snapshot->sell_price
+                        : ($marketPrice?->sell_price !== null ? (float) $marketPrice->sell_price : null);
+
+                    return [
+                        'type_id' => (int) $input->type_id,
+                        'name' => $input->type_name,
+                        'quantity' => (int) $input->quantity,
+                        'selected' => (int) $input->type_id === (int) $typeId,
+                        'buy_price' => $buyPrice,
+                        'sell_price' => $sellPrice,
+                    ];
+                })
+                ->values();
+
+            $selectedInput = $inputs->first(fn ($input) => $input['selected']);
+            $selectedP1SaleValue = $selectedInput && $selectedInput['buy_price'] !== null
+                ? $selectedInput['buy_price'] * $selectedInput['quantity']
+                : null;
+            $otherP1Cost = 0.0;
+            $otherInputPricesComplete = true;
+            foreach ($inputs->reject(fn ($input) => $input['selected']) as $input) {
+                if ($input['sell_price'] === null) {
+                    $otherInputPricesComplete = false;
+                    break;
+                }
+                $otherP1Cost += $input['sell_price'] * $input['quantity'];
+            }
+
+            $p2MarketPrice = $marketPrices->get((int) $recipe->product_type_id);
+            $p2BuyPrice = $p2MarketPrice?->buy_price !== null ? (float) $p2MarketPrice->buy_price : null;
+            $p2SaleValue = $p2BuyPrice !== null ? $p2BuyPrice * (int) $recipe->product_quantity : null;
+            $comparisonComplete = $selectedP1SaleValue !== null && $otherInputPricesComplete && $p2SaleValue !== null;
+
+            return [
                 'schematic_name' => $recipe->schematic_name,
                 'cycle_time' => (int) $recipe->cycle_time,
                 'p2' => [
@@ -153,15 +211,22 @@ class PiLucrativityController extends Controller
                     'name' => $recipe->product_name,
                     'quantity' => (int) $recipe->product_quantity,
                 ],
-                'p1_inputs' => collect($inputsBySchematic->get($recipe->schematic_id, []))
-                    ->map(fn ($input) => [
-                        'type_id' => (int) $input->type_id,
-                        'name' => $input->type_name,
-                        'quantity' => (int) $input->quantity,
-                        'selected' => (int) $input->type_id === (int) $selected->type_id,
-                    ])
-                    ->values(),
-            ])->values(),
+                'p1_inputs' => $inputs,
+                'comparison' => [
+                    'selected_p1_sale_value' => $selectedP1SaleValue !== null ? round($selectedP1SaleValue, 2) : null,
+                    'other_p1_cost' => $otherInputPricesComplete ? round($otherP1Cost, 2) : null,
+                    'p2_sale_value' => $p2SaleValue !== null ? round($p2SaleValue, 2) : null,
+                    'extra_vs_selling_selected_p1' => $comparisonComplete
+                        ? round($p2SaleValue - $otherP1Cost - $selectedP1SaleValue, 2)
+                        : null,
+                ],
+            ];
+        })->values();
+
+        return response()->json([
+            'ok' => true,
+            'selected_p1' => ['type_id' => (int) $selected->type_id, 'name' => $selected->type_name],
+            'recipes' => $recipeDetails,
         ]);
     }
 

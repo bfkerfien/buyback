@@ -27,9 +27,10 @@
         tbody tr[data-p1-type-id]:focus{outline:2px solid #62d9e9;outline-offset:-2px}
         .recipe-detail-cell{background:#0b1820;padding:16px}
         .recipe-detail-cell h2{font-size:16px;margin:0 0 8px}
-        .recipe-table{min-width:520px;margin-top:12px}
+        .recipe-table{min-width:1100px;margin-top:12px}
         .recipe-table th,.recipe-table td{white-space:normal}
         .selected-input{color:#8de4a8;font-weight:700}
+        .negative{color:#ffacac;font-weight:700}
         .price{color:#8de4a8;font-weight:700}
         .empty{padding:18px;color:#9bb5bf;text-align:center}
         .footnote{margin-top:12px}
@@ -101,6 +102,7 @@
     const body = document.getElementById('pi-lucrativity-rows');
     const numberFormat = new Intl.NumberFormat('en-US');
     const priceFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const formatIsk = (value) => value == null ? 'Unavailable' : `${priceFormat.format(value)} ISK`;
     let pollTimer = null;
 
     const setStatus = (message, color = '#9bb5bf') => {
@@ -185,7 +187,14 @@
             recipeTable.className = 'recipe-table';
             const head = document.createElement('thead');
             const headerRow = document.createElement('tr');
-            ['P1 ingredients per run', 'P2 produced per run'].forEach((label) => {
+            [
+                'P1 ingredients per run',
+                'P2 produced per run',
+                'Sell selected P1 now',
+                'Buy other P1s at Jita sell',
+                'Sell P2 at Jita buy',
+                'Profit over selling P1',
+            ].forEach((label) => {
                 const th = document.createElement('th');
                 th.textContent = label;
                 headerRow.appendChild(th);
@@ -197,7 +206,7 @@
             if (!payload.recipes.length) {
                 const emptyRow = document.createElement('tr');
                 const emptyCell = document.createElement('td');
-                emptyCell.colSpan = 2;
+                emptyCell.colSpan = 6;
                 emptyCell.className = 'empty';
                 emptyCell.textContent = 'No P2 schematic uses this P1 commodity.';
                 emptyRow.appendChild(emptyCell);
@@ -215,7 +224,23 @@
                     });
                     const productCell = document.createElement('td');
                     productCell.textContent = `${numberFormat.format(recipe.p2.quantity)} × ${recipe.p2.name}`;
-                    recipeRow.append(inputsCell, productCell);
+                    const comparison = recipe.comparison;
+                    const values = [
+                        comparison.selected_p1_sale_value,
+                        comparison.other_p1_cost,
+                        comparison.p2_sale_value,
+                        comparison.extra_vs_selling_selected_p1,
+                    ];
+                    const comparisonCells = values.map((value) => {
+                        const td = document.createElement('td');
+                        td.textContent = formatIsk(value);
+                        if (value !== null) td.className = 'number';
+                        return td;
+                    });
+                    if (comparison.extra_vs_selling_selected_p1 !== null) {
+                        comparisonCells[3].classList.add(comparison.extra_vs_selling_selected_p1 >= 0 ? 'price' : 'negative');
+                    }
+                    recipeRow.append(inputsCell, productCell, ...comparisonCells);
                     recipeBody.appendChild(recipeRow);
                 });
             }
@@ -223,6 +248,10 @@
             recipeTable.appendChild(recipeBody);
             recipeTableWrap.appendChild(recipeTable);
             detailCell.appendChild(recipeTableWrap);
+            const explanation = document.createElement('p');
+            explanation.className = 'muted footnote';
+            explanation.textContent = 'Profit over selling P1 = P2 sale proceeds at Jita buy orders − other P1 purchase cost at Jita sell orders − the selected P1’s value at Jita buy orders. This comparison is per production run and excludes taxes and fees.';
+            detailCell.appendChild(explanation);
         } catch (error) {
             detailCell.textContent = error instanceof Error ? error.message : 'Could not load P2 recipes.';
             detailCell.style.color = '#ffacac';
