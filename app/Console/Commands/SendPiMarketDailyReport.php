@@ -1,0 +1,97 @@
+<?php
+
+namespace App\Console\Commands;
+
+use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use RuntimeException;
+
+class SendPiMarketDailyReport extends Command
+{
+    protected $signature = 'buyback:send-pi-market-daily-report';
+    protected $description = 'Send the daily Discord report for PI item/system pairs without active buy orders.';
+
+    public function handle(): int
+    {
+        $date = now('UTC')->toDateString();
+        if (DB::table('pi_market_daily_reports')->where('report_date', $date)->exists()) {
+            $this->info('The PI market daily report has already been sent for today (UTC).');
+            return self::SUCCESS;
+        }
+
+        $systems = DB::table('pi_market_system_scans')->orderBy('system_name')->get();
+        $staleBefore = now('UTC')->subMinutes(20);
+        $missing = [];
+        $unavailable = [];
+
+        foreach ($systems as $system) {
+            $fresh = $system->status === 'complete'
+                && $system->last_success_at
+                && \Illuminate\Support\Carbon::parse($system->last_success_at)->greaterThanOrEqualTo($staleBefore);
+            if (!$fresh || !$system->structure_coverage_complete) {
+                $unavailable[] = $system->system_name;
+                continue;
+            }
+
+            $items = DB::table('worker_pi')->where('enabled', true)->orderBy('item_name')->get(['type_id', 'item_name']);
+            foreach ($items as $item) {
+                $hasBuy = DB::table('pi_market_orders')
+                    ->where('system_id', $system->system_id)
+                    ->where('type_id', $item->type_id)
+                    ->where('is_buy_order', true)
+                    ->where('volume_remain', '>', 0)
+                    ->exists();
+                if (!$hasBuy) {
+                    $missing[] = $item->item_name . ' — ' . $system->system_name;
+                }
+            }
+        }
+
+        $webhook = (string) config('services.discord.pi_market_webhook', '');
+        if ($webhook === '') {
+            $this->error('DISCORD_PI_MARKET_WEBHOOK is not configured; no daily report was sent.');
+            return self::FAILURE;
+        }
+
+        $lines = $missing
+            ? array_map(fn (string $line) => '• ' . $line, $missing)
+            : ['All monitored PI item/system pairs have at least one active buy order in the last complete scan.'];
+        $chunks = array_chunk($lines, 45);
+        $embeds = [];
+        foreach ($chunks as $index => $chunk) {
+            $embeds[] = [
+                'title' => $index === 0 ? 'Daily PI buy-order coverage' : 'Daily PI buy-order coverage (continued)',
+                'description' => mb_substr(implode("\n", $chunk), 0, 4000),
+                'color' => $missing ? 16098851 : 5763719,
+            ];
+        }
+        if ($unavailable) {
+            $embeds[] = [
+                'title' => 'Market coverage unavailable',
+                'description' => 'No missing-order claims were made for these systems because a fresh complete NPC/structure scan was unavailable: ' . implode(', ', $unavailable),
+                'color' => 15158332,
+            ];
+        }
+
+        $response = Http::asJson()->withoutRedirecting()->timeout(15)->post($webhook, [
+            'content' => 'Daily PI market report — ' . $date . ' UTC',
+            'allowed_mentions' => ['parse' => []],
+            'embeds' => $embeds,
+        ]);
+        if (!$response->successful()) {
+            throw new RuntimeException('Discord rejected the PI market daily report with HTTP ' . $response->status() . '.');
+        }
+
+        DB::table('pi_market_daily_reports')->insert([
+            'report_date' => $date,
+            'sent_at' => now('UTC'),
+            'missing_pair_count' => count($missing),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $this->info('Sent daily PI market report: ' . count($missing) . ' missing buy-order pairs; ' . count($unavailable) . ' systems unavailable.');
+
+        return self::SUCCESS;
+    }
+}
