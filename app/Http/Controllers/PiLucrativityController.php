@@ -93,6 +93,78 @@ class PiLucrativityController extends Controller
         ]);
     }
 
+    public function recipes(int $typeId): JsonResponse
+    {
+        $selected = DB::table('eve_item_types as type')
+            ->join('eve_item_groups as item_group', 'item_group.group_id', '=', 'type.group_id')
+            ->where('type.type_id', $typeId)
+            ->where('type.published', true)
+            ->where('item_group.category_id', 43)
+            ->where('item_group.group_id', 1042)
+            ->first(['type.type_id', 'type.type_name']);
+        abort_unless($selected, 404);
+
+        $recipes = DB::table('eve_planet_schematics as schematic')
+            ->join('eve_item_types as product', 'product.type_id', '=', 'schematic.product_type_id')
+            ->join('eve_item_groups as product_group', 'product_group.group_id', '=', 'product.group_id')
+            ->join('eve_planet_schematic_inputs as selected_input', function ($join) use ($typeId) {
+                $join->on('selected_input.schematic_id', '=', 'schematic.schematic_id')
+                    ->where('selected_input.type_id', '=', $typeId);
+            })
+            ->where('product.published', true)
+            ->where('product_group.category_id', 43)
+            ->where('product_group.group_id', 1034)
+            ->orderBy('product.type_name')
+            ->get([
+                'schematic.schematic_id',
+                'schematic.name as schematic_name',
+                'schematic.cycle_time',
+                'schematic.product_quantity',
+                'product.type_id as product_type_id',
+                'product.type_name as product_name',
+            ]);
+
+        $inputsBySchematic = $recipes->isEmpty()
+            ? collect()
+            : DB::table('eve_planet_schematic_inputs as input')
+                ->join('eve_item_types as type', 'type.type_id', '=', 'input.type_id')
+                ->join('eve_item_groups as item_group', 'item_group.group_id', '=', 'type.group_id')
+                ->whereIn('input.schematic_id', $recipes->pluck('schematic_id'))
+                ->where('type.published', true)
+                ->where('item_group.category_id', 43)
+                ->where('item_group.group_id', 1042)
+                ->orderBy('type.type_name')
+                ->get([
+                    'input.schematic_id',
+                    'type.type_id',
+                    'type.type_name',
+                    'input.quantity',
+                ])
+                ->groupBy('schematic_id');
+
+        return response()->json([
+            'ok' => true,
+            'selected_p1' => ['type_id' => (int) $selected->type_id, 'name' => $selected->type_name],
+            'recipes' => $recipes->map(fn ($recipe) => [
+                'schematic_name' => $recipe->schematic_name,
+                'cycle_time' => (int) $recipe->cycle_time,
+                'p2' => [
+                    'type_id' => (int) $recipe->product_type_id,
+                    'name' => $recipe->product_name,
+                    'quantity' => (int) $recipe->product_quantity,
+                ],
+                'p1_inputs' => collect($inputsBySchematic->get($recipe->schematic_id, []))
+                    ->map(fn ($input) => [
+                        'type_id' => (int) $input->type_id,
+                        'name' => $input->type_name,
+                        'quantity' => (int) $input->quantity,
+                        'selected' => (int) $input->type_id === (int) $selected->type_id,
+                    ])
+                    ->values(),
+            ])->values(),
+        ]);
+    }
+
     private function p1Types()
     {
         return DB::table('eve_item_types as type')

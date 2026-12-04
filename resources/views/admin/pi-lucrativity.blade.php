@@ -23,6 +23,13 @@
         th{position:sticky;top:0;background:#0b1820;color:#a9c8d1;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.06em}
         .number{text-align:right;font-variant-numeric:tabular-nums}
         tbody tr:hover{background:rgba(98,217,233,.05)}
+        tbody tr[data-p1-type-id]{cursor:pointer}
+        tbody tr[data-p1-type-id]:focus{outline:2px solid #62d9e9;outline-offset:-2px}
+        .recipe-detail-cell{background:#0b1820;padding:16px}
+        .recipe-detail-cell h2{font-size:16px;margin:0 0 8px}
+        .recipe-table{min-width:520px;margin-top:12px}
+        .recipe-table th,.recipe-table td{white-space:normal}
+        .selected-input{color:#8de4a8;font-weight:700}
         .price{color:#8de4a8;font-weight:700}
         .empty{padding:18px;color:#9bb5bf;text-align:center}
         .footnote{margin-top:12px}
@@ -37,7 +44,7 @@
         <div class="toolbar">
             <div>
                 <h1>PI Lucrativity</h1>
-                <div class="muted">P1 commodity prices and market depth at Jita IV - Moon 4. Sorted by highest Jita buy price first.</div>
+                <div class="muted">P1 commodity prices and market depth at Jita IV - Moon 4. Sorted by highest Jita buy price first. Click a P1 to see its P2 recipes.</div>
             </div>
             <form id="pi-lucrativity-refresh" method="post" action="{{ route('admin.pi-lucrativity.refresh') }}">
                 @csrf
@@ -69,7 +76,7 @@
                 </thead>
                 <tbody id="pi-lucrativity-rows">
                     @foreach($rows as $row)
-                        <tr>
+                        <tr data-p1-type-id="{{ $row['type_id'] }}" tabindex="0" aria-expanded="false" aria-label="Show P2 recipes using {{ $row['name'] }}">
                             <td>{{ $row['name'] }}</td>
                             <td class="number price">{{ $row['buy_price'] !== null ? number_format($row['buy_price'], 2) . ' ISK' : '—' }}</td>
                             <td class="number">{{ $row['buy_volume'] !== null ? number_format($row['buy_volume']) : '—' }}</td>
@@ -111,6 +118,10 @@
         body.replaceChildren();
         rows.forEach((row) => {
             const tr = document.createElement('tr');
+            tr.dataset.p1TypeId = row.type_id;
+            tr.tabIndex = 0;
+            tr.setAttribute('aria-expanded', 'false');
+            tr.setAttribute('aria-label', `Show P2 recipes using ${row.name}`);
             const values = [
                 [row.name, ''],
                 [row.buy_price == null ? '—' : `${priceFormat.format(row.buy_price)} ISK`, 'number price'],
@@ -130,6 +141,105 @@
             body.appendChild(tr);
         });
     };
+
+    const toggleRecipes = async (row) => {
+        const existingDetails = body.querySelector('tr[data-recipe-details]');
+        if (existingDetails && existingDetails.dataset.recipeDetails === row.dataset.p1TypeId) {
+            existingDetails.remove();
+            row.setAttribute('aria-expanded', 'false');
+            return;
+        }
+
+        if (existingDetails) {
+            existingDetails.remove();
+            body.querySelectorAll('tr[data-p1-type-id][aria-expanded="true"]').forEach((openRow) => {
+                openRow.setAttribute('aria-expanded', 'false');
+            });
+        }
+
+        row.setAttribute('aria-expanded', 'true');
+        const detailRow = document.createElement('tr');
+        detailRow.dataset.recipeDetails = row.dataset.p1TypeId;
+        const detailCell = document.createElement('td');
+        detailCell.colSpan = 8;
+        detailCell.className = 'recipe-detail-cell';
+        detailCell.textContent = 'Loading P2 recipes…';
+        detailRow.appendChild(detailCell);
+        row.after(detailRow);
+
+        try {
+            const response = await fetch(`{{ url('/admin/pi-lucrativity/types') }}/${row.dataset.p1TypeId}/recipes`, {
+                credentials: 'same-origin',
+                headers: { Accept: 'application/json' },
+            });
+            const payload = await response.json();
+            if (!response.ok || !payload.ok) throw new Error(payload.message || 'Could not load P2 recipes.');
+
+            detailCell.replaceChildren();
+            const heading = document.createElement('h2');
+            heading.textContent = `P2 recipes using ${payload.selected_p1.name}`;
+            detailCell.appendChild(heading);
+            const recipeTableWrap = document.createElement('div');
+            recipeTableWrap.className = 'table-wrap';
+            const recipeTable = document.createElement('table');
+            recipeTable.className = 'recipe-table';
+            const head = document.createElement('thead');
+            const headerRow = document.createElement('tr');
+            ['P1 ingredients per run', 'P2 produced per run'].forEach((label) => {
+                const th = document.createElement('th');
+                th.textContent = label;
+                headerRow.appendChild(th);
+            });
+            head.appendChild(headerRow);
+            recipeTable.appendChild(head);
+            const recipeBody = document.createElement('tbody');
+
+            if (!payload.recipes.length) {
+                const emptyRow = document.createElement('tr');
+                const emptyCell = document.createElement('td');
+                emptyCell.colSpan = 2;
+                emptyCell.className = 'empty';
+                emptyCell.textContent = 'No P2 schematic uses this P1 commodity.';
+                emptyRow.appendChild(emptyCell);
+                recipeBody.appendChild(emptyRow);
+            } else {
+                payload.recipes.forEach((recipe) => {
+                    const recipeRow = document.createElement('tr');
+                    const inputsCell = document.createElement('td');
+                    recipe.p1_inputs.forEach((input, index) => {
+                        if (index > 0) inputsCell.append(' + ');
+                        const ingredient = document.createElement('span');
+                        ingredient.textContent = `${numberFormat.format(input.quantity)} × ${input.name}`;
+                        if (input.selected) ingredient.className = 'selected-input';
+                        inputsCell.appendChild(ingredient);
+                    });
+                    const productCell = document.createElement('td');
+                    productCell.textContent = `${numberFormat.format(recipe.p2.quantity)} × ${recipe.p2.name}`;
+                    recipeRow.append(inputsCell, productCell);
+                    recipeBody.appendChild(recipeRow);
+                });
+            }
+
+            recipeTable.appendChild(recipeBody);
+            recipeTableWrap.appendChild(recipeTable);
+            detailCell.appendChild(recipeTableWrap);
+        } catch (error) {
+            detailCell.textContent = error instanceof Error ? error.message : 'Could not load P2 recipes.';
+            detailCell.style.color = '#ffacac';
+        }
+    };
+
+    body.addEventListener('click', (event) => {
+        const row = event.target.closest('tr[data-p1-type-id]');
+        if (row) toggleRecipes(row);
+    });
+    body.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        const row = event.target.closest('tr[data-p1-type-id]');
+        if (!row) return;
+        event.preventDefault();
+        toggleRecipes(row);
+    });
 
     const poll = async (runId) => {
         try {

@@ -33,6 +33,7 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::post('/pi-planner/p1-buy-rule', [PiPlannerController::class, 'setP1BuyRule'])->middleware('admin')->name('pi-planner.p1-buy-rule');
     Route::get('/admin/pi-lucrativity', [PiLucrativityController::class, 'index'])->middleware('admin')->name('admin.pi-lucrativity.index');
     Route::post('/admin/pi-lucrativity/refresh', [PiLucrativityController::class, 'refresh'])->middleware(['admin', 'throttle:6,1'])->name('admin.pi-lucrativity.refresh');
+    Route::get('/admin/pi-lucrativity/types/{typeId}/recipes', [PiLucrativityController::class, 'recipes'])->middleware('admin')->whereNumber('typeId')->name('admin.pi-lucrativity.recipes');
     Route::get('/admin/pi-lucrativity/runs/{runId}', [PiLucrativityController::class, 'status'])->middleware('admin')->whereNumber('runId')->name('admin.pi-lucrativity.status');
     Route::get('/link-character/eve', [EveSsoController::class, 'linkCharacter'])->name('login.eve.link');
     Route::delete('/appraisals/{quote}', [AppraisalVisibilityController::class, 'destroy'])->whereNumber('quote')->name('appraisals.destroy');
