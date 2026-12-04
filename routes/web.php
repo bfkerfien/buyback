@@ -13,6 +13,7 @@ use App\Http\Controllers\OreValueController;
 use App\Http\Controllers\PayoutRuleController;
 use App\Http\Controllers\PiPlannerController;
 use App\Http\Controllers\PiLucrativityController;
+use App\Http\Controllers\PiMarketController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => auth()->check() ? redirect()->route('dashboard') : view('welcome', ['appName' => 'EveBuyback']))->name('home');
@@ -31,6 +32,8 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
     Route::get('/pi-planner', [PiPlannerController::class, 'index'])->middleware('admin')->name('pi-planner.index');
     Route::post('/pi-planner/p1-buy-rule', [PiPlannerController::class, 'setP1BuyRule'])->middleware('admin')->name('pi-planner.p1-buy-rule');
+    Route::get('/admin/pi-market', [PiMarketController::class, 'index'])->middleware('admin')->name('admin.pi-market.index');
+    Route::get('/admin/pi-market/orders/{systemId}/{typeId}', [PiMarketController::class, 'orders'])->middleware('admin')->whereNumber('systemId')->whereNumber('typeId')->name('admin.pi-market.orders');
     Route::get('/admin/pi-lucrativity', [PiLucrativityController::class, 'index'])->middleware('admin')->name('admin.pi-lucrativity.index');
     Route::post('/admin/pi-lucrativity/refresh', [PiLucrativityController::class, 'refresh'])->middleware(['admin', 'throttle:6,1'])->name('admin.pi-lucrativity.refresh');
     Route::get('/admin/pi-lucrativity/types/{typeId}/recipes', [PiLucrativityController::class, 'recipes'])->middleware('admin')->whereNumber('typeId')->name('admin.pi-lucrativity.recipes');

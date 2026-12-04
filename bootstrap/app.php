@@ -32,6 +32,17 @@ return Application::configure(basePath: dirname(__DIR__))
             ->everyTwoHours()
             ->withoutOverlapping(110);
 
+        // Scan PI markets on a separate queue/worker every five minutes.
+        $schedule->command('buyback:monitor-pi-markets')
+            ->everyFiveMinutes()
+            ->withoutOverlapping(10);
+
+        // Send the daily PI no-buy-order report at 09:00 UTC.
+        $schedule->command('buyback:send-pi-market-daily-report')
+            ->dailyAt('09:00')
+            ->timezone('UTC')
+            ->withoutOverlapping(60);
+
         // Check only the linked personal character named My Eve Online for
         // newly received personal contracts. This never queries corporation contracts.
         $schedule->command('buyback:notify-incoming-contracts')

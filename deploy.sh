@@ -134,7 +134,7 @@ docker compose run --rm --no-deps app php artisan buyback:sync-worker-type-lists
 printf '\nVerifying the scrolling-header database table...\n'
 docker compose run --rm --no-deps app php -r 'require "vendor/autoload.php"; $app=require "bootstrap/app.php"; $app->make(\Illuminate\Contracts\Console\Kernel::class)->bootstrap(); if (!\Illuminate\Support\Facades\Schema::hasTable("banners")) { fwrite(STDERR, "ERROR: banners was not created by the migrations.\n"); exit(1); } echo "banners exists.\n";'
 
-printf '\nStarting application, web server, one queue worker, worker_general, worker_pi, worker_ore, worker_4, and scheduler...\n'
+printf '\nStarting application, web server, queue worker, worker_general, worker_pi, worker_pi_market, worker_ore, worker_4, and scheduler...\n'
 docker compose up -d --wait --scale worker=1
 
 printf '\nCaching production configuration and views...\n'
