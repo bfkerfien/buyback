@@ -201,7 +201,7 @@
                         order.location_type === 'structure' ? 'Structure' : 'NPC station',
                         Number(order.price).toLocaleString('en-US', {minimumFractionDigits:2,maximumFractionDigits:2}) + ' ISK',
                         Number(order.volume_remain).toLocaleString('en-US'),
-                        order.issued_at ? new Date(order.issued_at).toLocaleString() : '—',
+                        order.issued_at ? new Date(String(order.issued_at).replace(' ', 'T') + 'Z').toLocaleString() : '—',
                         order.is_own_order ? 'Your order' : 'Market',
                     ];
                     values.forEach((value, index) => {
