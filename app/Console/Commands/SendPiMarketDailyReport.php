@@ -30,7 +30,7 @@ class SendPiMarketDailyReport extends Command
                 && $system->last_success_at
                 && \Illuminate\Support\Carbon::parse($system->last_success_at)->greaterThanOrEqualTo($staleBefore);
             if (!$fresh || !$system->structure_coverage_complete) {
-                $unavailable[] = $system->system_name;
+                $unavailable[] = $system->system_name . ': ' . ($system->error_message ?: 'scan stale or incomplete');
                 continue;
             }
 
@@ -69,7 +69,9 @@ class SendPiMarketDailyReport extends Command
 
         $lines = $missing
             ? array_map(fn (string $line) => '• ' . $line, $missing)
-            : ['All monitored PI item/system pairs have at least one active buy order in the last complete scan.'];
+            : ($unavailable
+                ? ['No missing-order determination was made for systems with incomplete or stale market coverage.']
+                : ['All monitored PI item/system pairs have at least one active buy order in the last complete scan.']);
         $chunks = array_chunk($lines, 45);
         $embeds = [];
         foreach ($chunks as $index => $chunk) {
