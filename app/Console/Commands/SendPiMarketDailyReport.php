@@ -34,7 +34,20 @@ class SendPiMarketDailyReport extends Command
                 continue;
             }
 
-            $items = DB::table('worker_pi as watch')\n                ->join('eve_item_types as type', 'type.type_id', '=', 'watch.type_id')\n                ->join('eve_item_groups as item_group', 'item_group.group_id', '=', 'type.group_id')\n                ->where('watch.enabled', true)\n                ->where('type.published', true)\n                ->where('item_group.category_id', 43)\n                ->where(function ($query) {\n                    $query->where('item_group.group_name', 'like', '%Basic Commodit%')\n                        ->orWhere('item_group.group_name', 'like', '%Refined Commodit%')\n                        ->orWhere('item_group.group_name', 'like', '%Specialized Commodit%')\n                        ->orWhere('item_group.group_name', 'like', '%Advanced Commodit%');\n                })\n                ->orderBy('type.type_name')\n                ->get(['watch.type_id', 'type.type_name as item_name']);
+            $items = DB::table('worker_pi as watch')
+                ->join('eve_item_types as type', 'type.type_id', '=', 'watch.type_id')
+                ->join('eve_item_groups as item_group', 'item_group.group_id', '=', 'type.group_id')
+                ->where('watch.enabled', true)
+                ->where('type.published', true)
+                ->where('item_group.category_id', 43)
+                ->where(function ($query) {
+                    $query->where('item_group.group_name', 'like', '%Basic Commodit%')
+                        ->orWhere('item_group.group_name', 'like', '%Refined Commodit%')
+                        ->orWhere('item_group.group_name', 'like', '%Specialized Commodit%')
+                        ->orWhere('item_group.group_name', 'like', '%Advanced Commodit%');
+                })
+                ->orderBy('type.type_name')
+                ->get(['watch.type_id', 'type.type_name as item_name']);
             foreach ($items as $item) {
                 $hasBuy = DB::table('pi_market_orders')
                     ->where('system_id', $system->system_id)
@@ -62,7 +75,8 @@ class SendPiMarketDailyReport extends Command
         foreach ($chunks as $index => $chunk) {
             $embeds[] = [
                 'title' => $index === 0 ? 'Daily PI buy-order coverage' : 'Daily PI buy-order coverage (continued)',
-                'description' => mb_substr(implode("\n", $chunk), 0, 4000),
+                'description' => mb_substr(implode("
+", $chunk), 0, 4000),
                 'color' => $missing ? 16098851 : 5763719,
             ];
         }
