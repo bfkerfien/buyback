@@ -219,7 +219,7 @@ final class PiMarketMonitor
             if ($unavailableCharacterIds) {
                 $cachedOwnOrders = DB::table('pi_market_orders')
                     ->where('system_id', $system['system_id'])
-                    ->where('type_id', $items->pluck('type_id')->all() ?: [0])
+                    ->whereIn('type_id', $items->pluck('type_id')->all() ?: [0])
                     ->where('is_own_order', true)
                     ->whereIn('character_id', $unavailableCharacterIds)
                     ->where('observed_at', '>=', now()->subDays(7))
