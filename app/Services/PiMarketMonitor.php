@@ -232,7 +232,8 @@ final class PiMarketMonitor
             $complete = count($accessibleStructureErrors) === 0;
             $status = $complete ? 'complete' : 'partial';
             $errorMessage = $accessibleStructureErrors
-                ? mb_substr(implode("\n", array_unique($accessibleStructureErrors)), 0, 4000)
+                ? mb_substr(implode("
+", array_unique($accessibleStructureErrors)), 0, 4000)
                 : null;
 
             DB::table('pi_market_system_scans')->where('id', $scanId)->update([
@@ -244,7 +245,10 @@ final class PiMarketMonitor
                 'updated_at' => now(),
             ]);
 
-            // Do not send an outbid claim when any monitored structure/character data is incomplete.\n            if ($complete) {\n                $this->sendOutbidAlerts($system, $rows, $ownOrders, $items);\n            }
+            // Do not send an outbid claim when any monitored structure/character data is incomplete.
+            if ($complete) {
+                $this->sendOutbidAlerts($system, $rows, $ownOrders, $items);
+            }
         } catch (Throwable $exception) {
             DB::table('pi_market_system_scans')->where('id', $scanId)->update([
                 'status' => 'failed',
@@ -380,7 +384,12 @@ final class PiMarketMonitor
         for ($page = 1; $page <= $pages; $page++) {
             $response = $client->get("https://esi.evetech.net/latest/markets/structures/{$structureId}/", ['page' => $page])->throw();
             $pages = min(1000, max(1, (int) $response->header('X-Pages', 1)));
-            foreach ($response->json() ?? [] as $order) {\n                $orders[] = $order;\n            }\n            usleep(100000);\n        }\n        return $orders;
+            foreach ($response->json() ?? [] as $order) {
+                $orders[] = $order;
+            }
+            usleep(100000);
+        }
+        return $orders;
     }
 
     private function fetchRegionalOrders(int $regionId, int $typeId): array
@@ -395,7 +404,10 @@ final class PiMarketMonitor
                 'page' => $page,
             ])->throw();
             $pages = min(1000, max(1, (int) $response->header('X-Pages', 1)));
-            foreach ($response->json() ?? [] as $order) $orders[] = $order;\n            usleep(100000);\n        }\n        return $orders;
+            foreach ($response->json() ?? [] as $order) $orders[] = $order;
+            usleep(100000);
+        }
+        return $orders;
     }
 
     private function fetchCharacterOrders(string $token, EveCharacter $character): array
