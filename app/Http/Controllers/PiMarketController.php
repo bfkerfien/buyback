@@ -103,20 +103,57 @@ class PiMarketController extends Controller
         $item = DB::table('eve_item_types')->where('type_id', $typeId)->first(['type_id', 'type_name']);
         abort_unless($item, 404, 'PI item not found.');
 
-        $orders = DB::table('pi_market_orders')
-            ->where('system_id', $systemId)
-            ->where('type_id', $typeId)
-            ->orderByDesc('is_buy_order')
-            ->orderByRaw('CASE WHEN is_buy_order = 1 THEN price END DESC')
-            ->orderByRaw('CASE WHEN is_buy_order = 0 THEN price END ASC')
-            ->get([
-                'order_id', 'location_id', 'location_name', 'location_type',
-                'is_buy_order', 'price', 'volume_remain', 'issued_at',
-                'duration', 'order_range', 'is_own_order', 'character_id',
-            ]);
+        $regionId = (int) $system->region_id;
+        abort_unless($regionId > 0, 503, 'The monitored system region has not been resolved yet.');
+
+        $client = Http::withHeaders([
+            'User-Agent' => config('buyback.eve_user_agent'),
+            'X-Compatibility-Date' => config('buyback.esi_compatibility_date'),
+        ])->acceptJson()->timeout(25)->retry(2, 400);
+
+        $orders = [];
+        $pages = 1;
+        for ($page = 1; $page <= $pages; $page++) {
+            $response = $client->get("https://esi.evetech.net/latest/markets/{$regionId}/orders/", [
+                'order_type' => 'all',
+                'type_id' => $typeId,
+                'page' => $page,
+            ])->throw();
+            $pages = min(1000, max(1, (int) $response->header('X-Pages', 1)));
+            foreach ($response->json() ?? [] as $order) $orders[] = $order;
+        }
+
+        $systemIds = array_values(array_unique(array_filter(array_map(fn ($order) => (int) ($order['system_id'] ?? 0), $orders))));
+        $locationIds = array_values(array_unique(array_filter(array_map(fn ($order) => (int) ($order['location_id'] ?? 0), $orders))));
+        $names = [];
+        foreach (array_chunk(array_values(array_unique(array_merge($systemIds, $locationIds))), 1000) as $chunk) {
+            try {
+                $named = $client->post('https://esi.evetech.net/latest/universe/names/', $chunk)->throw()->json();
+                foreach ($named ?? [] as $entry) {
+                    if (isset($entry['id'], $entry['name'])) $names[(int) $entry['id']] = (string) $entry['name'];
+                }
+            } catch (\\Throwable) {
+                // Keep numeric fallbacks where ESI cannot resolve a private structure.
+            }
+        }
+
+        $ownOrderIds = DB::table('pi_market_orders')
+            ->where('type_id', $typeId)->where('is_own_order', true)
+            ->pluck('order_id')->map(fn ($id) => (int) $id)->all();
+        $own = array_fill_keys($ownOrderIds, true);
+        $orders = collect($orders)->map(function ($order) use ($names, $own) {
+            $order['system_name'] = $names[(int) ($order['system_id'] ?? 0)] ?? 'Unknown system';
+            $order['location_name'] = $names[(int) ($order['location_id'] ?? 0)] ?? ('Location #' . (int) ($order['location_id'] ?? 0));
+            $order['is_own_order'] = isset($own[(int) ($order['order_id'] ?? 0)]);
+            return $order;
+        })->sort(function ($a, $b) {
+            if ((bool) $a['is_buy_order'] !== (bool) $b['is_buy_order']) return $a['is_buy_order'] ? -1 : 1;
+            return $a['is_buy_order'] ? ((float) $b['price'] <=> (float) $a['price']) : ((float) $a['price'] <=> (float) $b['price']);
+        })->values();
 
         return response()->json([
             'system' => $system->system_name,
+            'region' => 'Branch',
             'item' => $item->type_name,
             'status' => $system->status,
             'structure_coverage_complete' => (bool) $system->structure_coverage_complete,
