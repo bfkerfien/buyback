@@ -34,7 +34,7 @@ class SendPiMarketDailyReport extends Command
                 continue;
             }
 
-            $items = DB::table('worker_pi')->where('enabled', true)->orderBy('item_name')->get(['type_id', 'item_name']);
+            $items = DB::table('worker_pi as watch')\n                ->join('eve_item_types as type', 'type.type_id', '=', 'watch.type_id')\n                ->join('eve_item_groups as item_group', 'item_group.group_id', '=', 'type.group_id')\n                ->where('watch.enabled', true)\n                ->where('type.published', true)\n                ->where('item_group.category_id', 43)\n                ->where(function ($query) {\n                    $query->where('item_group.group_name', 'like', '%Basic Commodit%')\n                        ->orWhere('item_group.group_name', 'like', '%Refined Commodit%')\n                        ->orWhere('item_group.group_name', 'like', '%Specialized Commodit%')\n                        ->orWhere('item_group.group_name', 'like', '%Advanced Commodit%');\n                })\n                ->orderBy('type.type_name')\n                ->get(['watch.type_id', 'type.type_name as item_name']);
             foreach ($items as $item) {
                 $hasBuy = DB::table('pi_market_orders')
                     ->where('system_id', $system->system_id)
@@ -48,7 +48,7 @@ class SendPiMarketDailyReport extends Command
             }
         }
 
-        $webhook = (string) config('services.discord.pi_market_webhook', '');
+        $webhook = (string) (config('services.discord.pi_market_webhook') ?: config('services.discord.contract_webhook', ''));
         if ($webhook === '') {
             $this->error('DISCORD_PI_MARKET_WEBHOOK is not configured; no daily report was sent.');
             return self::FAILURE;
