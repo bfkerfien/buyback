@@ -85,7 +85,7 @@ jobs:
       - name: Validate Compose configuration
         run: docker compose config --quiet
       - name: Build all deployment images
-        run: docker compose build --pull app web worker
+        run: docker compose build --pull app web worker worker_pi_market
       - name: Create external Traefik network for Compose validation
         run: docker network create traefik
       - name: Start database and Redis
