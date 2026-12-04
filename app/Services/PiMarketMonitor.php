@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\EveCharacter;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 use Throwable;
@@ -460,7 +461,14 @@ final class PiMarketMonitor
 
     private function normalizeOrder(array $order, string $itemName, array $system, string $locationType, ?string $locationName, bool $isOwn, ?int $characterId = null): array
     {
-        $issued = $order['issued'] ?? null;
+        $issued = null;
+        if (!empty($order['issued'])) {
+            try {
+                $issued = Carbon::parse($order['issued'])->utc()->toDateTimeString();
+            } catch (Throwable) {
+                $issued = null;
+            }
+        }
         return [
             'order_id' => (int) $order['order_id'],
             'type_id' => (int) $order['type_id'],
