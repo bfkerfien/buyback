@@ -1,0 +1,476 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\EveCharacter;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use RuntimeException;
+use Throwable;
+
+final class PiMarketMonitor
+{
+    private const SYSTEM_NAMES = ['BKG-Q2', 'AH-B84', '3T7-M8'];
+    private const REQUIRED_SCOPES = [
+        'esi-markets.read_character_orders.v1',
+        'esi-markets.structure_markets.v1',
+        'esi-universe.read_structures.v1',
+    ];
+
+    public function scan(): void
+    {
+        $items = DB::table('worker_pi')
+            ->where('enabled', true)
+            ->join('eve_item_types', 'eve_item_types.type_id', '=', 'worker_pi.type_id')
+            ->orderBy('worker_pi.type_id')
+            ->get(['worker_pi.type_id', 'worker_pi.item_name']);
+
+        if ($items->isEmpty()) {
+            throw new RuntimeException('worker_pi is empty. Run buyback:sync-worker-type-lists after importing PI schematics.');
+        }
+
+        $characters = EveCharacter::query()
+            ->whereIn('name', ['My Eve Online', 'Turaneau'])
+            ->get()
+            ->keyBy('name');
+
+        $characterContexts = [];
+        foreach (['My Eve Online', 'Turaneau'] as $name) {
+            $character = $characters->get($name);
+            if (!$character) {
+                $characterContexts[$name] = ['character' => null, 'token' => null, 'scopes_ok' => false, 'error' => 'Character is not linked to Buyback.'];
+                continue;
+            }
+
+            $scopes = $character->scopes ?? [];
+            if (is_string($scopes)) {
+                $scopes = preg_split('/\s+/', $scopes, -1, PREG_SPLIT_NO_EMPTY);
+            }
+            $missing = array_values(array_diff(self::REQUIRED_SCOPES, is_array($scopes) ? $scopes : []));
+            if ($missing) {
+                $characterContexts[$name] = [
+                    'character' => $character,
+                    'token' => null,
+                    'scopes_ok' => false,
+                    'error' => 'Re-link ' . $name . ' with EVE SSO to grant: ' . implode(', ', $missing),
+                ];
+                continue;
+            }
+
+            try {
+                $characterContexts[$name] = [
+                    'character' => $character,
+                    'token' => $this->validAccessToken($character),
+                    'scopes_ok' => true,
+                    'error' => null,
+                ];
+            } catch (Throwable $exception) {
+                $characterContexts[$name] = [
+                    'character' => $character,
+                    'token' => null,
+                    'scopes_ok' => false,
+                    'error' => $name . ' token refresh failed: ' . $exception->getMessage(),
+                ];
+            }
+        }
+
+        $systems = $this->resolveSystems();
+        $knownStructures = [];
+        $structureCoverageErrors = [];
+        foreach ($characterContexts as $name => $context) {
+            if (!$context['scopes_ok']) {
+                $structureCoverageErrors[] = $context['error'];
+                continue;
+            }
+
+            try {
+                $ids = $this->fetchAccessibleStructureIds($context['token']);
+                foreach ($ids as $structureId) {
+                    $knownStructures[(int) $structureId] = $knownStructures[(int) $structureId] ?? null;
+                }
+            } catch (Throwable $exception) {
+                $structureCoverageErrors[] = $name . ' structure list: ' . $exception->getMessage();
+            }
+        }
+
+        // Resolve accessible structure metadata once, then associate each structure with its system.
+        foreach (array_keys($knownStructures) as $structureId) {
+            foreach ($characterContexts as $context) {
+                if (!$context['scopes_ok']) continue;
+                try {
+                    $details = $this->fetchStructureDetails($context['token'], $structureId);
+                    $knownStructures[$structureId] = $details;
+                    break;
+                } catch (Throwable) {
+                    // Another linked character may have access to this structure.
+                }
+            }
+            if (!$knownStructures[$structureId]) {
+                $structureCoverageErrors[] = 'One or more accessible structures could not be read.';
+            }
+        }
+
+        $ownOrders = [];
+        foreach ($characterContexts as $name => $context) {
+            if (!$context['scopes_ok']) continue;
+            try {
+                $orders = $this->fetchCharacterOrders($context['token'], $context['character']);
+                foreach ($orders as $order) {
+                    $typeId = (int) ($order['type_id'] ?? 0);
+                    $systemId = (int) ($order['system_id'] ?? 0);
+                    if ($typeId < 1 || $systemId < 1 || !$items->contains(fn ($item) => (int) $item->type_id === $typeId)) continue;
+                    $order['_character_id'] = (int) $context['character']->eve_character_id;
+                    $ownOrders[] = $order;
+                }
+            } catch (Throwable $exception) {
+                $structureCoverageErrors[] = $name . ' active orders: ' . $exception->getMessage();
+            }
+        }
+
+        foreach ($systems as $system) {
+            $this->scanSystem($system, $items, $characterContexts, $knownStructures, $ownOrders, $structureCoverageErrors);
+        }
+    }
+
+    private function scanSystem(array $system, $items, array $characterContexts, array $structures, array $ownOrders, array $coverageErrors): void
+    {
+        $scanId = DB::table('pi_market_system_scans')->insertGetId([
+            'system_name' => $system['name'],
+            'system_id' => $system['system_id'],
+            'region_id' => $system['region_id'],
+            'status' => 'running',
+            'structure_coverage_complete' => false,
+            'order_count' => 0,
+            'scanned_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        try {
+            $rows = [];
+            foreach ($items as $item) {
+                $orders = $this->fetchRegionalOrders($system['region_id'], (int) $item->type_id);
+                foreach ($orders as $order) {
+                    if ((int) ($order['system_id'] ?? 0) !== $system['system_id']) continue;
+                    $rows[(int) $order['order_id']] = $this->normalizeOrder(
+                        $order,
+                        $item->item_name,
+                        $system,
+                        'npc_station',
+                        null,
+                        false
+                    );
+                }
+            }
+
+            $systemStructures = array_filter($structures, fn ($structure) => is_array($structure)
+                && (int) ($structure['solar_system_id'] ?? 0) === $system['system_id']);
+
+            $structureErrors = [];
+            foreach ($systemStructures as $structureId => $details) {
+                $structureToken = $this->tokenForStructure($characterContexts, (int) $structureId);
+                if (!$structureToken) {
+                    $structureErrors[] = 'No linked character can read structure ' . $structureId . '.';
+                    continue;
+                }
+                try {
+                    $structureOrders = $this->fetchStructureOrders($structureToken, (int) $structureId);
+                    foreach ($structureOrders as $order) {
+                        $typeId = (int) ($order['type_id'] ?? 0);
+                        $item = $items->first(fn ($candidate) => (int) $candidate->type_id === $typeId);
+                        if (!$item) continue;
+                        $rows[(int) $order['order_id']] = $this->normalizeOrder(
+                            $order,
+                            $item->item_name,
+                            $system,
+                            'structure',
+                            (string) ($details['name'] ?? ('Structure ' . $structureId)),
+                            false
+                        );
+                    }
+                } catch (Throwable $exception) {
+                    $structureErrors[] = 'Structure ' . $structureId . ': ' . $exception->getMessage();
+                }
+            }
+
+            $accessibleStructureErrors = array_merge($coverageErrors, $structureErrors);
+            foreach ($ownOrders as $order) {
+                if ((int) ($order['system_id'] ?? 0) !== $system['system_id']) continue;
+                $typeId = (int) $order['type_id'];
+                $item = $items->first(fn ($candidate) => (int) $candidate->type_id === $typeId);
+                if (!$item) continue;
+                $locationId = (int) ($order['location_id'] ?? 0);
+                $isStructure = isset($structures[$locationId]);
+                if ($isStructure && !isset($systemStructures[$locationId])) continue;
+                $rows[(int) $order['order_id']] = $this->normalizeOrder(
+                    $order,
+                    $item->item_name,
+                    $system,
+                    $isStructure ? 'structure' : 'npc_station',
+                    $isStructure ? (string) ($structures[$locationId]['name'] ?? ('Structure ' . $locationId)) : null,
+                    true,
+                    (int) $order['_character_id']
+                );
+            }
+
+            // Replace the live system book only after the regional endpoint completed.
+            DB::table('pi_market_orders')->where('system_id', $system['system_id'])->delete();
+            foreach (array_chunk(array_values($rows), 500) as $chunk) {
+                DB::table('pi_market_orders')->insert($chunk);
+            }
+
+            $complete = count($accessibleStructureErrors) === 0;
+            $status = $complete ? 'complete' : 'partial';
+            $errorMessage = $accessibleStructureErrors
+                ? mb_substr(implode("\n", array_unique($accessibleStructureErrors)), 0, 4000)
+                : null;
+
+            DB::table('pi_market_system_scans')->where('id', $scanId)->update([
+                'status' => $status,
+                'structure_coverage_complete' => $complete,
+                'order_count' => count($rows),
+                'error_message' => $errorMessage,
+                'last_success_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            $this->sendOutbidAlerts($system, $rows, $ownOrders, $items);
+        } catch (Throwable $exception) {
+            DB::table('pi_market_system_scans')->where('id', $scanId)->update([
+                'status' => 'failed',
+                'error_message' => mb_substr($exception->getMessage(), 0, 4000),
+                'updated_at' => now(),
+            ]);
+            report($exception);
+        }
+    }
+
+    private function sendOutbidAlerts(array $system, array $rows, array $ownOrders, $items): void
+    {
+        $webhook = (string) config('services.discord.pi_market_webhook', '');
+        $book = collect($rows);
+        foreach ($ownOrders as $own) {
+            if ((int) ($own['system_id'] ?? 0) !== $system['system_id'] || !($own['is_buy_order'] ?? false)) continue;
+            $typeId = (int) $own['type_id'];
+            $item = $items->first(fn ($candidate) => (int) $candidate->type_id === $typeId);
+            if (!$item) continue;
+            $ownId = (int) $own['order_id'];
+            $best = $book->filter(fn ($row) => (int) $row['type_id'] === $typeId
+                    && (bool) $row['is_buy_order']
+                    && (int) $row['order_id'] !== $ownId)
+                ->max('price');
+            $isOutbid = $best !== null && (float) $best > (float) $own['price'];
+            $previous = DB::table('pi_market_alert_states')->where('order_id', $ownId)->first();
+
+            if (!$isOutbid) {
+                DB::table('pi_market_alert_states')->updateOrInsert(
+                    ['order_id' => $ownId],
+                    [
+                        'character_id' => (int) $own['_character_id'],
+                        'type_id' => $typeId,
+                        'system_id' => $system['system_id'],
+                        'own_price' => (float) $own['price'],
+                        'competing_price' => $best,
+                        'is_outbid' => false,
+                        'updated_at' => now(),
+                        'created_at' => $previous?->created_at ?? now(),
+                    ]
+                );
+                continue;
+            }
+
+            $newOutbid = !$previous || !$previous->is_outbid
+                || (float) ($previous->competing_price ?? 0) !== (float) $best;
+            if (!$newOutbid || $webhook === '') continue;
+
+            $response = Http::asJson()->withoutRedirecting()->timeout(10)->post($webhook, [
+                'allowed_mentions' => ['parse' => []],
+                'embeds' => [[
+                    'title' => 'PI buy order outbid',
+                    'description' => $item->item_name . ' in ' . $system['name'],
+                    'color' => 15158332,
+                    'fields' => [
+                        ['name' => 'Character', 'value' => $this->characterName((int) $own['_character_id']), 'inline' => true],
+                        ['name' => 'Your buy price', 'value' => number_format((float) $own['price'], 2) . ' ISK', 'inline' => true],
+                        ['name' => 'Best competing buy', 'value' => number_format((float) $best, 2) . ' ISK', 'inline' => true],
+                        ['name' => 'Difference', 'value' => number_format((float) $best - (float) $own['price'], 2) . ' ISK', 'inline' => true],
+                    ],
+                    'timestamp' => now()->toIso8601String(),
+                ]],
+            ]);
+
+            if ($response->successful()) {
+                DB::table('pi_market_alert_states')->updateOrInsert(
+                    ['order_id' => $ownId],
+                    [
+                        'character_id' => (int) $own['_character_id'],
+                        'type_id' => $typeId,
+                        'system_id' => $system['system_id'],
+                        'own_price' => (float) $own['price'],
+                        'competing_price' => (float) $best,
+                        'last_notified_at' => now(),
+                        'is_outbid' => true,
+                        'created_at' => $previous?->created_at ?? now(),
+                        'updated_at' => now(),
+                    ]
+                );
+            }
+        }
+    }
+
+    private function characterName(int $characterId): string
+    {
+        return (string) (EveCharacter::where('eve_character_id', $characterId)->value('name') ?? ('Character ' . $characterId));
+    }
+
+    private function tokenForStructure(array $contexts, int $structureId): ?string
+    {
+        foreach ($contexts as $context) {
+            if ($context['scopes_ok']) return $context['token'];
+        }
+        return null;
+    }
+
+    private function resolveSystems(): array
+    {
+        $response = $this->publicClient()->post('https://esi.evetech.net/latest/universe/ids/', self::SYSTEM_NAMES)->throw()->json();
+        $ids = [];
+        foreach ($response['systems'] ?? [] as $system) {
+            $ids[mb_strtoupper((string) $system['name'])] = (int) $system['id'];
+        }
+
+        $resolved = [];
+        foreach (self::SYSTEM_NAMES as $name) {
+            $id = $ids[$name] ?? null;
+            if (!$id) throw new RuntimeException('EVE could not resolve solar system ' . $name . '.');
+            $system = $this->publicClient()->get("https://esi.evetech.net/latest/universe/systems/{$id}/")->throw()->json();
+            $constellationId = (int) ($system['constellation_id'] ?? 0);
+            $constellation = $this->publicClient()->get("https://esi.evetech.net/latest/universe/constellations/{$constellationId}/")->throw()->json();
+            $regionId = (int) ($constellation['region_id'] ?? 0);
+            if (!$regionId) throw new RuntimeException('EVE did not return a region for ' . $name . '.');
+            $resolved[] = ['name' => $name, 'system_id' => $id, 'region_id' => $regionId];
+            DB::table('pi_market_system_scans')->where('system_name', $name)->update([
+                'system_id' => $id,
+                'region_id' => $regionId,
+                'updated_at' => now(),
+            ]);
+        }
+
+        return $resolved;
+    }
+
+    private function fetchAccessibleStructureIds(string $token): array
+    {
+        $response = $this->characterClient($token)->get('https://esi.evetech.net/latest/universe/structures/')->throw();
+        return array_values(array_unique(array_map('intval', $response->json() ?? [])));
+    }
+
+    private function fetchStructureDetails(string $token, int $structureId): array
+    {
+        return $this->characterClient($token)->get("https://esi.evetech.net/latest/universe/structures/{$structureId}/")->throw()->json();
+    }
+
+    private function fetchStructureOrders(string $token, int $structureId): array
+    {
+        $client = $this->characterClient($token);
+        $pages = 1;
+        $orders = [];
+        for ($page = 1; $page <= $pages; $page++) {
+            $response = $client->get("https://esi.evetech.net/latest/markets/structures/{$structureId}/", ['page' => $page])->throw();
+            $pages = min(1000, max(1, (int) $response->header('X-Pages', 1)));
+            foreach ($response->json() ?? [] as $order) {
+                $orders[] = $order;
+            }
+        }
+        return $orders;
+    }
+
+    private function fetchRegionalOrders(int $regionId, int $typeId): array
+    {
+        $client = $this->publicClient();
+        $pages = 1;
+        $orders = [];
+        for ($page = 1; $page <= $pages; $page++) {
+            $response = $client->get("https://esi.evetech.net/latest/markets/{$regionId}/orders/", [
+                'order_type' => 'all',
+                'type_id' => $typeId,
+                'page' => $page,
+            ])->throw();
+            $pages = min(1000, max(1, (int) $response->header('X-Pages', 1)));
+            foreach ($response->json() ?? [] as $order) $orders[] = $order;
+        }
+        return $orders;
+    }
+
+    private function fetchCharacterOrders(string $token, EveCharacter $character): array
+    {
+        $response = $this->characterClient($token)
+            ->get('https://esi.evetech.net/latest/characters/' . (int) $character->eve_character_id . '/orders/')
+            ->throw();
+        return $response->json() ?? [];
+    }
+
+    private function normalizeOrder(array $order, string $itemName, array $system, string $locationType, ?string $locationName, bool $isOwn, ?int $characterId = null): array
+    {
+        $issued = $order['issued'] ?? null;
+        return [
+            'order_id' => (int) $order['order_id'],
+            'type_id' => (int) $order['type_id'],
+            'item_name' => $itemName,
+            'system_id' => $system['system_id'],
+            'system_name' => $system['name'],
+            'location_id' => (int) ($order['location_id'] ?? 0),
+            'location_name' => $locationName,
+            'location_type' => $locationType,
+            'is_buy_order' => (bool) ($order['is_buy_order'] ?? false),
+            'price' => (float) ($order['price'] ?? 0),
+            'volume_remain' => max(0, (int) ($order['volume_remain'] ?? 0)),
+            'issued_at' => $issued,
+            'duration' => isset($order['duration']) ? (int) $order['duration'] : null,
+            'order_range' => isset($order['range']) ? (string) $order['range'] : null,
+            'min_volume' => isset($order['min_volume']) ? (int) $order['min_volume'] : null,
+            'character_id' => $characterId,
+            'is_own_order' => $isOwn,
+            'observed_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ];
+    }
+
+    private function validAccessToken(EveCharacter $character): string
+    {
+        if ($character->access_token && $character->token_expires_at && $character->token_expires_at->isFuture()) {
+            return $character->access_token;
+        }
+        if (!$character->refresh_token) throw new RuntimeException($character->name . ' must be re-authorized with EVE SSO.');
+
+        $tokens = Http::asForm()->withBasicAuth(
+            (string) config('services.eve.client_id'),
+            (string) config('services.eve.client_secret')
+        )->post('https://login.eveonline.com/v2/oauth/token', [
+            'grant_type' => 'refresh_token',
+            'refresh_token' => $character->refresh_token,
+        ])->throw()->json();
+
+        $character->forceFill([
+            'access_token' => $tokens['access_token'],
+            'refresh_token' => $tokens['refresh_token'] ?? $character->refresh_token,
+            'token_expires_at' => now()->addSeconds((int) ($tokens['expires_in'] ?? 1200)),
+        ])->save();
+
+        return (string) $tokens['access_token'];
+    }
+
+    private function publicClient()
+    {
+        return Http::withHeaders([
+            'User-Agent' => config('buyback.eve_user_agent'),
+            'X-Compatibility-Date' => config('buyback.esi_compatibility_date'),
+        ])->acceptJson()->timeout(25)->retry(2, 400);
+    }
+
+    private function characterClient(string $token)
+    {
+        return $this->publicClient()->withToken($token);
+    }
+}
