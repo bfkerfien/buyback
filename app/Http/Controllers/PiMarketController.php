@@ -143,16 +143,18 @@ class PiMarketController extends Controller
         }
 
         $systemIds = array_values(array_unique(array_filter(array_map(fn ($order) => (int) ($order['system_id'] ?? 0), $orders))));
-        $locationIds = array_values(array_unique(array_filter(array_map(fn ($order) => (int) ($order['location_id'] ?? 0), $orders))));
+        $locationIds = array_values(array_unique(array_filter(array_map(fn ($order) => (int) ($order['location_id'] ?? 0), $orders), fn ($id) => $id > 0 && $id < 1000000000000)));
         $names = [];
-        foreach (array_chunk(array_values(array_unique(array_merge($systemIds, $locationIds))), 1000) as $chunk) {
-            try {
-                $named = $client->post('https://esi.evetech.net/latest/universe/names/', $chunk)->throw()->json();
-                foreach ($named ?? [] as $entry) {
-                    if (isset($entry['id'], $entry['name'])) $names[(int) $entry['id']] = (string) $entry['name'];
+        foreach ([$systemIds, $locationIds] as $ids) {
+            foreach (array_chunk($ids, 1000) as $chunk) {
+                try {
+                    $named = $client->post('https://esi.evetech.net/latest/universe/names/', $chunk)->throw()->json();
+                    foreach ($named ?? [] as $entry) {
+                        if (isset($entry['id'], $entry['name'])) $names[(int) $entry['id']] = (string) $entry['name'];
+                    }
+                } catch (\\Throwable) {
+                    // Keep numeric fallbacks if ESI cannot resolve a location.
                 }
-            } catch (\\Throwable) {
-                // Keep numeric fallbacks where ESI cannot resolve a private structure.
             }
         }
 
@@ -160,12 +162,36 @@ class PiMarketController extends Controller
             ->where('type_id', $typeId)->where('is_own_order', true)
             ->pluck('order_id')->map(fn ($id) => (int) $id)->all();
         $own = array_fill_keys($ownOrderIds, true);
-        $orders = collect($orders)->map(function ($order) use ($names, $own) {
+        $regional = collect($orders)->map(function ($order) use ($names, $own) {
             $order['system_name'] = $names[(int) ($order['system_id'] ?? 0)] ?? 'Unknown system';
             $order['location_name'] = $names[(int) ($order['location_id'] ?? 0)] ?? ('Location #' . (int) ($order['location_id'] ?? 0));
             $order['is_own_order'] = isset($own[(int) ($order['order_id'] ?? 0)]);
             return $order;
-        })->sort(function ($a, $b) {
+        });
+
+        // Supplement the public regional book with player-structure orders already
+        // observed in the monitored Branch systems by the existing character access.
+        $structureOrders = DB::table('pi_market_orders')
+            ->where('type_id', $typeId)
+            ->where('location_type', 'structure')
+            ->whereIn('system_id', DB::table('pi_market_system_scans')->where('region_id', $regionId)->select('system_id'))
+            ->get();
+        $regionalIds = $regional->pluck('order_id')->map(fn ($id) => (int) $id)->all();
+        $orders = $regional->concat($structureOrders->filter(fn ($order) => !in_array((int) $order->order_id, $regionalIds, true))->map(function ($order) {
+            return [
+                'order_id' => (int) $order->order_id,
+                'system_id' => (int) $order->system_id,
+                'system_name' => $order->system_name,
+                'location_id' => (int) $order->location_id,
+                'location_name' => $order->location_name ?: ('Structure #' . $order->location_id),
+                'is_buy_order' => (bool) $order->is_buy_order,
+                'price' => (float) $order->price,
+                'volume_remain' => (int) $order->volume_remain,
+                'issued' => $order->issued_at,
+                'range' => $order->order_range,
+                'is_own_order' => (bool) $order->is_own_order,
+            ];
+        }))->sort(function ($a, $b) {
             if ((bool) $a['is_buy_order'] !== (bool) $b['is_buy_order']) return $a['is_buy_order'] ? -1 : 1;
             return $a['is_buy_order'] ? ((float) $b['price'] <=> (float) $a['price']) : ((float) $a['price'] <=> (float) $b['price']);
         })->values();
