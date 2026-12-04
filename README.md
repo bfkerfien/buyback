@@ -88,3 +88,38 @@ bash /opt/buyback/deploy.sh
 The app does not create EVE contracts or transfer ISK. Corporation asset verification, automated wallet transfers, and public payout publication are not implemented.
 
 All OAuth tokens are encrypted at rest using Laravel \`APP_KEY\`. Keep \`.env\`, EVE client secrets, database passwords, and tokens off GitHub. The repository may be public.
+
+
+## PI Market monitor
+
+The admin **PI Market** page monitors P1–P4 planetary commodities in BKG-Q2, AH-B84, and 3T7-M8. It displays the best buy and sell prices for each system; clicking a price opens the matching side of the order book with order locations, volumes, and timestamps.
+
+The monitor uses its own `worker_pi_market` queue worker and scans every five minutes. It does not run on or consume jobs from the existing PI price worker, general worker, ore worker, or Worker 4. The daily missing-buy-order Discord report is scheduled for 09:00 UTC. Outbid alerts are transition-based: an unchanged outbid state is not repeatedly sent.
+
+### EVE SSO authorization
+
+Both **My Eve Online** and **Turaneau** must be linked to the same Buyback account and re-authorized with these scopes:
+
+- `esi-markets.read_character_orders.v1`
+- `esi-markets.structure_markets.v1`
+- `esi-universe.read_structures.v1`
+
+The EVE scope configuration always adds these scopes to the existing `EVE_SCOPES` value. After deployment, use **Link characters** while signed into the Buyback admin account and authorize each character again.
+
+CCP does not expose a public endpoint that enumerates every player structure in a solar system. Structure order books can only be read for structures visible to at least one of the linked characters. The monitor labels a system partial when either character, its required scopes, or any accessible structure market cannot be read. Partial/stale data is not used to claim that an item has no buy order or to send an outbid alert.
+
+### Discord
+
+Set `DISCORD_PI_MARKET_WEBHOOK` to use a separate Discord channel for PI market alerts. If it is unset, the existing contract-notification webhook is used. The daily report is sent once per UTC date.
+
+### Deployment
+
+After deploying the branch:
+
+1. Run `php artisan migrate --force`.
+2. Run `php artisan buyback:sync-worker-type-lists` so `worker_pi` contains the current PI schematic inputs and outputs.
+3. Re-authorize **My Eve Online** and **Turaneau** through EVE SSO.
+4. Ensure the `worker_pi_market` and `scheduler` Compose services are running.
+5. Queue an initial scan with `php artisan buyback:monitor-pi-markets` and open `/admin/pi-market` after the queue finishes.
+
+The scan is subject to CCP ESI cache intervals and API access. An order book may therefore be several minutes behind the live client market.
