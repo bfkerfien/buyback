@@ -14,6 +14,7 @@ use App\Http\Controllers\PayoutRuleController;
 use App\Http\Controllers\PiPlannerController;
 use App\Http\Controllers\PiLucrativityController;
 use App\Http\Controllers\PiMarketController;
+use App\Http\Controllers\MarketBuyerController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => auth()->check() ? redirect()->route('dashboard') : view('welcome', ['appName' => 'EveBuyback']))->name('home');
@@ -34,7 +35,7 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::post('/pi-planner/p1-buy-rule', [PiPlannerController::class, 'setP1BuyRule'])->middleware('admin')->name('pi-planner.p1-buy-rule');
     Route::get('/admin/pi-market', [PiMarketController::class, 'index'])->middleware('admin')->name('admin.pi-market.index');
     Route::get('/admin/market-buyers', [MarketBuyerController::class, 'index'])->middleware('admin')->name('admin.market-buyers.index');
-    Route::get('/admin/market-buyers/authorize', [EveSsoController::class, 'authorizeMarketSalesWallet'])->middleware('admin')->name('admin.market-buyers.authorize');
+    Route::post('/admin/market-buyers/extract', [MarketBuyerController::class, 'extract'])->middleware(['admin', 'throttle:20,1'])->name('admin.market-buyers.extract');
     Route::post('/admin/pi-market/refresh', [PiMarketController::class, 'refresh'])->middleware(['admin', 'throttle:2,1'])->name('admin.pi-market.refresh');
     Route::get('/admin/pi-market/orders/{systemId}/{typeId}', [PiMarketController::class, 'orders'])->middleware('admin')->whereNumber('systemId')->whereNumber('typeId')->name('admin.pi-market.orders');
     Route::get('/admin/pi-lucrativity', [PiLucrativityController::class, 'index'])->middleware('admin')->name('admin.pi-lucrativity.index');
