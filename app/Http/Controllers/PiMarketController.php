@@ -147,7 +147,7 @@ class PiMarketController extends Controller
                         ])->throw()->json();
 
                     return is_array($route) && count($route) > 0 ? count($route) - 1 : null;
-                } catch (\\Throwable) {
+                } catch (\Throwable) {
                     return null;
                 }
             }
