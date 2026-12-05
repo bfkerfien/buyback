@@ -58,11 +58,12 @@ class PiMarketController extends Controller
 
         $allIds = $items->pluck('type_id')->map(fn ($id) => (int) $id)->all();
         $systemIds = $systems->pluck('system_id')->filter()->map(fn ($id) => (int) $id)->all();
-        $orderGroups = DB::table('pi_market_orders')
+        $allOrders = DB::table('pi_market_orders')
             ->whereIn('type_id', $allIds ?: [0])
             ->whereIn('system_id', $systemIds ?: [0])
-            ->get()
-            ->groupBy(fn ($order) => $order->system_id . ':' . $order->type_id);
+            ->get();
+        $orderGroups = $allOrders->groupBy(fn ($order) => $order->system_id . ':' . $order->type_id);
+        $ordersByType = $allOrders->groupBy('type_id');
 
         $market = [];
         foreach ($tiers as $tier => $tierItems) {
@@ -72,7 +73,12 @@ class PiMarketController extends Controller
                     // Database drivers may hydrate BOOLEAN columns as 0/1 integers
                     // or strings. Normalize explicitly so sell orders are not lost
                     // by a strict boolean comparison in the collection filter.
-                    $buys = $orders->filter(fn ($order) => (int) $order->is_buy_order === 1);
+                    // Buy orders can cover neighboring systems. Compare every
+                    // monitored order against this target system using its EVE
+                    // market range, rather than only the system where it is issued.
+                    $buys = ($ordersByType->get($item['type_id'], collect()))
+                        ->filter(fn ($order) => (int) $order->is_buy_order === 1
+                            && $this->orderCoversSystem($order, $system));
                     $sells = $orders->filter(fn ($order) => (int) $order->is_buy_order === 0);
                     $bestBuy = $buys->sortByDesc('price')->first();
                     $hasOwnBuy = $buys->contains(fn ($order) => (bool) $order->is_own_order);
@@ -101,6 +107,53 @@ class PiMarketController extends Controller
             'market' => $market,
             'orderUrl' => route('admin.pi-market.orders', ['systemId' => '__SYSTEM__', 'typeId' => '__TYPE__']),
         ]);
+    }
+
+    /**
+     * Determine whether a market buy order can be used in the requested system.
+     * EVE order ranges are measured in shortest-route jumps from the order's
+     * system, except "region", which covers the entire region.
+     */
+    private function orderCoversSystem(object $order, object $targetSystem): bool
+    {
+        $originSystemId = (int) $order->system_id;
+        $targetSystemId = (int) $targetSystem->system_id;
+        if ($originSystemId === $targetSystemId) return true;
+
+        $range = mb_strtolower(trim((string) ($order->order_range ?? 'station')));
+        if ($range === 'region') {
+            $origin = DB::table('pi_market_system_scans')->where('system_id', $originSystemId)->first(['region_id']);
+            return $origin && (int) $origin->region_id === (int) $targetSystem->region_id;
+        }
+
+        if ($range === 'station' || $range === 'solarsystem' || !ctype_digit($range)) {
+            return false;
+        }
+
+        $maxJumps = (int) $range;
+        if ($maxJumps < 1) return false;
+
+        $jumps = Cache::remember(
+            'pi-market-route-jumps:' . $originSystemId . ':' . $targetSystemId,
+            now()->addHours(6),
+            function () use ($originSystemId, $targetSystemId): ?int {
+                try {
+                    $route = Http::withHeaders([
+                        'User-Agent' => config('buyback.eve_user_agent'),
+                        'X-Compatibility-Date' => config('buyback.esi_compatibility_date'),
+                    ])->acceptJson()->timeout(15)->retry(1, 300)
+                        ->get("https://esi.evetech.net/latest/route/{$originSystemId}/{$targetSystemId}/", [
+                            'flag' => 'shortest',
+                        ])->throw()->json();
+
+                    return is_array($route) && count($route) > 0 ? count($route) - 1 : null;
+                } catch (\\Throwable) {
+                    return null;
+                }
+            }
+        );
+
+        return $jumps !== null && $jumps <= $maxJumps;
     }
 
     public function refresh(): JsonResponse
