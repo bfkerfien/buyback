@@ -33,6 +33,8 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/pi-planner', [PiPlannerController::class, 'index'])->middleware('admin')->name('pi-planner.index');
     Route::post('/pi-planner/p1-buy-rule', [PiPlannerController::class, 'setP1BuyRule'])->middleware('admin')->name('pi-planner.p1-buy-rule');
     Route::get('/admin/pi-market', [PiMarketController::class, 'index'])->middleware('admin')->name('admin.pi-market.index');
+    Route::get('/admin/market-buyers', [MarketBuyerController::class, 'index'])->middleware('admin')->name('admin.market-buyers.index');
+    Route::get('/admin/market-buyers/authorize', [EveSsoController::class, 'authorizeMarketSalesWallet'])->middleware('admin')->name('admin.market-buyers.authorize');
     Route::post('/admin/pi-market/refresh', [PiMarketController::class, 'refresh'])->middleware(['admin', 'throttle:2,1'])->name('admin.pi-market.refresh');
     Route::get('/admin/pi-market/orders/{systemId}/{typeId}', [PiMarketController::class, 'orders'])->middleware('admin')->whereNumber('systemId')->whereNumber('typeId')->name('admin.pi-market.orders');
     Route::get('/admin/pi-lucrativity', [PiLucrativityController::class, 'index'])->middleware('admin')->name('admin.pi-lucrativity.index');
