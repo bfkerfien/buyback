@@ -71,6 +71,7 @@
         <nav class="site-nav site-admin-nav" aria-label="Administration navigation">
             <a href="{{ route('pi-planner.index') }}" @if(request()->routeIs('pi-planner.*')) aria-current="page" @endif>Planetary Industry</a>
             <a href="{{ route('admin.pi-market.index') }}" @if(request()->routeIs('admin.pi-market.*')) aria-current="page" @endif>PI Market</a>
+            <a href="{{ route('admin.market-buyers.index') }}" @if(request()->routeIs('admin.market-buyers.*')) aria-current="page" @endif>Market Buyers</a>
             <a href="{{ route('admin.pi-lucrativity.index') }}" @if(request()->routeIs('admin.pi-lucrativity.*')) aria-current="page" @endif>PI Lucrativity</a>
             <a href="{{ route('dashboard', ['tab' => 'tab-ore-refining']) }}">Ore Refining</a>
             <a href="{{ route('dashboard', ['tab' => 'tab-marketbaiters']) }}" @if(request()->routeIs('dashboard') && request('tab') === 'tab-marketbaiters') aria-current="page" @endif>Comparison Tool</a>
