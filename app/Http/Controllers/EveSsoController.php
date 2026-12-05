@@ -140,7 +140,7 @@ class EveSsoController extends Controller
             $user = User::findOrFail($stateUserId);
             Auth::login($user, true);
             $request->session()->regenerate();
-            return redirect()->route('dashboard', ['tab' => 'tab-market-buyers'])
+            return redirect()->route('admin.market-buyers.index')
                 ->with('status', 'Wallet transaction access authorized for My Eve Online.');
         }
 
