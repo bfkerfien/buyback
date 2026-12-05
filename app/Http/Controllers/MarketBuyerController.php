@@ -2,45 +2,48 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\EveCharacter;
-use App\Services\Eve\CharacterMarketBuyers;
-use Illuminate\Support\Facades\Cache;
+use Illuminate\Http\Request;
 use Illuminate\View\View;
-use Throwable;
 
 class MarketBuyerController extends Controller
 {
     public function index(): View
     {
-        $character = EveCharacter::query()
-            ->whereRaw('LOWER(name) = ?', ['my eve online'])
-            ->first();
+        return view('admin.market-buyers');
+    }
 
-        $authorized = $character
-            && is_array($character->scopes)
-            && in_array(CharacterMarketBuyers::WALLET_SCOPE, $character->scopes, true);
+    public function extract(Request $request)
+    {
+        $validated = $request->validate([
+            'transactions' => ['required', 'string', 'max:2000000'],
+        ]);
 
-        $names = '';
-        $status = $character ? 'ready' : 'missing_character';
-        $message = $character ? null : 'The linked My Eve Online character was not found.';
+        $names = [];
+        foreach (preg_split('/\\r\\n|\\r|\\n/', $validated['transactions']) as $line) {
+            $line = trim($line);
+            if ($line === '') continue;
 
-        if ($authorized) {
-            try {
-                $names = Cache::remember(
-                    'buyback:market-buyers:last-24-hours:' . $character->id,
-                    now()->addMinutes(5),
-                    fn () => app(CharacterMarketBuyers::class)->namesFromLast24Hours($character)
-                );
-            } catch (Throwable $exception) {
-                report($exception);
-                $status = 'error';
-                $message = 'Could not retrieve wallet transactions from EVE. Try refreshing in a few minutes.';
+            $buyer = null;
+            $columns = preg_split('/\\t+/', $line);
+            if (count($columns) >= 7) {
+                // EVE transaction clipboard columns: date, quantity, item,
+                // unit price, total, buyer, location.
+                $buyer = trim($columns[5]);
+            } else {
+                // Fallback for text pasted with tabs converted to spaces.
+                if (preg_match('/^\\d{4}\\.\\d{2}\\.\\d{2}\\s+\\d{2}:\\d{2}\\s+[\\d,]+\\s+.+?\\s+[\\d,]+(?:\\.\\d+)?\\s+ISK\\s+[\\d,]+(?:\\.\\d+)?\\s+ISK\\s+(.+?)\\s+.+$/i', $line, $match)) {
+                    $buyer = trim($match[1]);
+                }
             }
-        } elseif ($character) {
-            $status = 'authorization_required';
-            $message = 'Authorize wallet transaction access for My Eve Online to generate this list.';
+
+            if ($buyer !== null && $buyer !== '' && !in_array(mb_strtolower($buyer), ['buyer', 'client', 'character'], true)) {
+                $names[mb_strtolower($buyer)] = $buyer;
+            }
         }
 
-        return view('admin.market-buyers', compact('character', 'authorized', 'names', 'status', 'message'));
+        return response()->json([
+            'names' => implode(', ', array_values($names)),
+            'count' => count($names),
+        ]);
     }
 }
