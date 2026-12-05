@@ -137,6 +137,7 @@ final class PiMarketMonitor
                 // with the linked characters' existing structure scopes.
                 $explicitStructures = [
                     'BKG-Q2' => 1032721770598,
+                    'AH-B84' => 1051394115897,
                     '3T7-M8' => 1051567430261,
                 ];
                 foreach ($explicitStructures as $systemName => $structureId) {
