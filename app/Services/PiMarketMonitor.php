@@ -554,7 +554,7 @@ final class PiMarketMonitor
 
     private function sendOutbidAlerts(array $system, array $rows, array $ownOrders, $items): void
     {
-        $webhook = (string) (config('services.discord.pi_market_webhook') ?: config('services.discord.contract_webhook', ''));
+        $webhook = (string) (app(DiscordWebhookSettings::class)->url('pi_market'));
         $book = collect($rows);
         foreach ($ownOrders as $own) {
             if ((int) ($own['system_id'] ?? 0) !== $system['system_id'] || !($own['is_buy_order'] ?? false)) continue;
