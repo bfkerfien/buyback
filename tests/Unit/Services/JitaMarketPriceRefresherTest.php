@@ -7,6 +7,13 @@ use PHPUnit\Framework\TestCase;
 
 final class JitaMarketPriceRefresherTest extends TestCase
 {
+    public function test_only_orders_over_90_days_are_classified_as_npc_orders(): void
+    {
+        self::assertFalse(JitaMarketPriceRefresher::isNpcMarketOrder(90));
+        self::assertTrue(JitaMarketPriceRefresher::isNpcMarketOrder(91));
+        self::assertTrue(JitaMarketPriceRefresher::isNpcMarketOrder(365));
+    }
+
     public function test_uses_the_order_price_at_the_requested_cumulative_depth_not_an_average(): void
     {
         $orders = [
