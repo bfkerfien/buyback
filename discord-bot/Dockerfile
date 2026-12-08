@@ -4,9 +4,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
 WORKDIR /app
-COPY requirements.txt ./requirements.txt
+COPY discord-bot/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
-COPY bot.py ./bot.py
+COPY discord-bot/bot.py ./bot.py
 
 USER 10001:10001
 CMD ["python", "bot.py"]
