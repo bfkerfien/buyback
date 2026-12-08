@@ -71,7 +71,7 @@ class SendPiMarketDailyReport extends Command
         }
 
         $webhook = (string) (app(DiscordWebhookSettings::class)->url('pi_market'));
-        if ($webhook === '') {
+        if (!$webhook) {
             $this->error('The pi_market webhook is not enabled in webhook_settings; no daily report was sent.');
             return self::FAILURE;
         }
