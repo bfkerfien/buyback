@@ -589,7 +589,7 @@ final class PiMarketMonitor
             $newOutbid = !$previous || !$previous->is_outbid
                 || (float) ($previous->competing_price ?? 0) < (float) $best
                 || (float) ($previous->own_price ?? 0) !== (float) $own['price'];
-            if (!$newOutbid || $webhook === '') continue;
+            if (!$newOutbid || !$webhook) continue;
 
             $response = Http::asJson()->withoutRedirecting()->timeout(10)->post($webhook, [
                 'allowed_mentions' => ['parse' => []],
