@@ -185,6 +185,11 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 <span id="admin-deploy-status" class="muted" aria-live="polite" style="display:block;margin-top:12px">Ready.</span>
 <pre id="admin-deploy-log" hidden style="max-height:360px;overflow:auto;white-space:pre-wrap;background:#09151c;padding:14px;border-radius:8px;margin-top:14px"></pre>
 </section>
+<section class="panel" id="discord-bot-deploy">
+<h2>Discord moderation bot</h2>
+<p class="muted">Builds and restarts only the dedicated Discord moderation bot. The website, database, and existing workers are left running.</p>
+<button type="button" data-deploy-target="discord_bot">Deploy Discord Bot</button>
+</section>
 <section class="panel" id="pricing-lookup" data-url-prefix="{{ url('/admin/pricing-lookup') }}">
 <h2>Depth lookup</h2>
 <p class="muted">Search for an item, review its current Jita depth and buyback percentage, then save either setting without leaving the selection.</p>
