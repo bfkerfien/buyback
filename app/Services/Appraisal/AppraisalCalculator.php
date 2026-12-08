@@ -32,7 +32,7 @@ final class AppraisalCalculator
         $appraisalPayoutRules = DB::table('appraisal_payout_rules')->get()->keyBy('type_id');
         $marketOrderDepths = DB::table('market_order_depth')->pluck('buy_depth', 'type_id');
         $npcPriceTypeIds = array_fill_keys(
-            DB::table('worker_npc_price')->where('enabled', true)->pluck('type_id')->map(fn ($id) => (int) $id)->all(),
+            DB::table('worker_npc_price')->pluck('type_id')->map(fn ($id) => (int) $id)->all(),
             true
         );
         $compressedGasTypes = DB::table('eve_item_types as t')
@@ -95,7 +95,7 @@ final class AppraisalCalculator
             // NPC Price Worker snapshot at Vellaine V - Moon 2 - CONCORD Bureau.
             // They never fall back to Jita, even if a Jita price exists.
             if (isset($npcPriceTypeIds[(int) $type->type_id])) {
-                $directDepth = max(1, (int) $marketOrderDepths->get((int) $type->type_id, 2000));
+                $directDepth = 1; // Best buy order at the configured NPC station.
                 $marketPrice = $this->currentNpcPrice((int) $type->type_id, $directDepth);
                 if ($marketPrice === null) {
                     $unpricedTypes[] = $item['name'] . ' (NPC Price Worker has no current Vellaine buy price)';
