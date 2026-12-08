@@ -10,7 +10,7 @@ final class DiscordDefaultPayoutRuleNotifier
     public function send(int $typeId, string $typeName): void
     {
         $webhook = (string) app(DiscordWebhookSettings::class)->url('appraisals');
-        if ($webhook === '') {
+        if (!$webhook) {
             return;
         }
 
