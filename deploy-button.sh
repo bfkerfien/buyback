@@ -102,7 +102,7 @@ case "${SSH_ORIGINAL_COMMAND:-}" in
         emit_status "$run_id"
         ;;
     *)
-        printf 'ERROR=Only fixed deployment start and status requests are allowed.\n'
+        printf 'ERROR=Only deploy start and status requests are allowed.\n'
         exit 1
         ;;
 esac
