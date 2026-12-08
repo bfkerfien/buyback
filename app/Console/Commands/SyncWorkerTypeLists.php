@@ -13,7 +13,7 @@ class SyncWorkerTypeLists extends Command
 
     public function handle(): int
     {
-        foreach (['worker_general', 'worker_pi', 'worker_ore'] as $table) {
+        foreach (['worker_general', 'worker_pi', 'worker_ore', 'worker_npc_price'] as $table) {
             if (!Schema::hasTable($table)) {
                 $this->error("Missing {$table} table. Run database migrations first.");
                 return self::FAILURE;
@@ -126,7 +126,28 @@ class SyncWorkerTypeLists extends Command
             ->orderBy('type_id')
             ->get();
 
-        $excludedIds = array_fill_keys(array_merge($oreIds, $piIds), true);
+        // Overseer's Personal Effects are owned exclusively by the daily NPC Price Worker.
+        $npcPriceTypeIds = range(19400, 19422);
+        $npcPriceItems = DB::table('eve_item_types')
+            ->where('published', true)
+            ->whereIn('type_id', $npcPriceTypeIds)
+            ->orderBy('type_id')
+            ->get(['type_id', 'type_name']);
+        $npcPriceRows = $npcPriceItems->map(fn ($item) => [
+            'type_id' => (int) $item->type_id,
+            'item_name' => $item->type_name,
+            'enabled' => true,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ])->all();
+        if ($npcPriceRows) {
+            DB::table('worker_npc_price')->upsert($npcPriceRows, ['type_id'], ['item_name', 'updated_at']);
+        }
+        if ($npcPriceItems->count() !== count($npcPriceTypeIds)) {
+            $this->warn('NPC Price Worker list contains ' . $npcPriceItems->count() . ' of 23 expected Overseer item types; verify the imported published EVE SDE.');
+        }
+
+        $excludedIds = array_fill_keys(array_merge($oreIds, $piIds, $npcPriceTypeIds), true);
         $generalRows = $generalItems
             ->filter(fn ($item) => !isset($excludedIds[(int) $item->type_id]))
             // Overseer's Personal Effects are not part of the general worker.
@@ -150,7 +171,8 @@ class SyncWorkerTypeLists extends Command
         $this->info('Worker type lists synchronized: '
             . DB::table('worker_general')->count() . ' general, '
             . DB::table('worker_pi')->count() . ' PI, '
-            . DB::table('worker_ore')->count() . ' ore/ice/material items.');
+            . DB::table('worker_ore')->count() . ' ore/ice/material items, '
+            . DB::table('worker_npc_price')->count() . ' NPC-priced Overseer effects.');
 
         return self::SUCCESS;
     }
