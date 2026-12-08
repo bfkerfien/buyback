@@ -20,7 +20,6 @@ return new class extends Migration {
             \Illuminate\Support\Facades\DB::table('market_price_current')
                 ->where('region_id', '10000002')
                 ->whereBetween('type_id', [19400, 19422])
-                ->where('source', 'like', 'esi-jita-4-4-depth-%')
                 ->delete();
         }
     }
