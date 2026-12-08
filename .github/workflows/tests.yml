@@ -53,7 +53,7 @@ jobs:
       - name: Apply migrations for feature tests
         run: php artisan migrate --force
       - name: Check deployment script syntax
-        run: bash -n deploy.sh && bash -n deploy-button.sh
+        run: bash -n deploy.sh && bash -n deploy-button.sh && bash -n deploy-website.sh && bash -n deploy-workers.sh
       - name: Check deploy button rejects arbitrary remote commands
         run: |
           set +e
@@ -85,7 +85,7 @@ jobs:
       - name: Validate Compose configuration
         run: docker compose config --quiet
       - name: Build all deployment images
-        run: docker compose build --pull app web worker worker_pi_market
+        run: docker compose build --pull app web worker_general
       - name: Create external Traefik network for Compose validation
         run: docker network create traefik
       - name: Start database and Redis
