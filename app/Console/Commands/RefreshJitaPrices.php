@@ -76,12 +76,12 @@ class RefreshJitaPrices extends Command
             $regionId = (int) config('buyback.npc_price_region_id', 10000016);
             $stationId = (int) config('buyback.npc_price_station_id', 60012328);
             $source = (string) config('buyback.npc_price_source', 'esi-vellaine-5-2-concord-bureau');
-            $result = $refresher->refreshTypesAtLocation($npcTypeIds, $regionId, $stationId, $source, array_fill_keys($npcTypeIds, 1));
+            $result = $refresher->refreshTypesAtLocation($npcTypeIds, $regionId, $stationId, $source, array_fill_keys($npcTypeIds, 1), true);
 
             $this->info('NPC Price Worker: saved buy prices for ' . $result['saved'] . ' of ' . count($npcTypeIds)
                 . ' Overseer effects at station ' . $stationId . '; ' . $result['failed'] . ' ESI requests failed.');
 
-            if ($result['failed'] === 0) {
+            if ($result['failed'] === 0 && $result['saved'] === count($npcTypeIds)) {
                 $completedAt = now();
                 DB::table('buyback_system_status')->updateOrInsert(
                     ['status_key' => 'npc_price_worker_last_success_at'],
