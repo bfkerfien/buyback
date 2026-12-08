@@ -6,7 +6,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STATE_DIR="$ROOT/.deploy-state"
 RUNS_DIR="$STATE_DIR/runs"
 RUN_ID_PATTERN='^[0-9]{8}T[0-9]{6}Z-[0-9]+$'
-TARGET_PATTERN='^(full|website|workers|worker|worker_pi|worker_general|worker_ore|worker_npc_price|worker_4|worker_pi_market|scheduler)$'
+TARGET_PATTERN='^(full|website|workers|worker|worker_pi|worker_general|worker_ore|worker_npc_price|worker_4|worker_pi_market|scheduler|discord_bot)$'
 
 mkdir -p "$RUNS_DIR"
 chmod 700 "$STATE_DIR" "$RUNS_DIR"
@@ -40,6 +40,7 @@ run_deployment() {
         full) bash "$ROOT/deploy.sh" >> "$run_dir/log" 2>&1 || result=$? ;;
         website) bash "$ROOT/deploy-website.sh" >> "$run_dir/log" 2>&1 || result=$? ;;
         workers) bash "$ROOT/deploy-workers.sh" all >> "$run_dir/log" 2>&1 || result=$? ;;
+        discord_bot) bash "$ROOT/deploy-discord-bot.sh" >> "$run_dir/log" 2>&1 || result=$? ;;
         worker|worker_pi|worker_general|worker_ore|worker_npc_price|worker_4|worker_pi_market|scheduler)
             bash "$ROOT/deploy-workers.sh" "$target" >> "$run_dir/log" 2>&1 || result=$?
             ;;
