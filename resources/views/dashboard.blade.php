@@ -103,27 +103,7 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 </section>
 @if($admin)
 <section class="tab-panel{{ $activeTab === 'tab-admin' ? ' active' : '' }}" id="tab-admin" role="tabpanel" @if($activeTab !== 'tab-admin') hidden @endif>
-<section class="panel">
-<h2>Three scrolling header banners</h2>
-<p class="muted">Each row controls one header banner. Position determines its order and style. Active = 1 displays the banner; Active = 0 hides only that banner.</p>
-@foreach($banners as $banner)
-<form method="post" action="{{ route('admin.banners.update', $banner->position) }}" style="padding:14px 0;border-top:1px solid #294a56">
-@csrf
-<label>Position
-<input type="number" value="{{ $banner->position }}" readonly>
-</label>
-<label>Message
-<textarea name="message" maxlength="2000" required>{{ old('message', $banner->message) }}</textarea>
-</label>
-<label style="display:flex;align-items:center;gap:10px;margin:0 0 12px">
-<input type="hidden" name="active" value="0">
-<input type="checkbox" name="active" value="1" @checked((bool)$banner->active) style="width:auto;margin:0">
-<span>Active (1 = display, 0 = hidden)</span>
-</label>
-<button type="submit">Save banner {{ $banner->position }}</button>
-</form>
-@endforeach
-</section>
+
 <section class="panel">
 <h2>Market data status</h2>
 <div class="grid">
@@ -161,6 +141,27 @@ th{color:#9deaf0!important}td{border-color:rgba(91,193,210,.18)!important}
 
 </section>
 <section class="tab-panel{{ $activeTab === 'tab-admin-tools' ? ' active' : '' }}" id="tab-admin-tools" role="tabpanel" @if($activeTab !== 'tab-admin-tools') hidden @endif>
+<section class="panel">
+<h2>Three scrolling header banners</h2>
+<p class="muted">Each row controls one header banner. Position determines its order and style. Active = 1 displays the banner; Active = 0 hides only that banner.</p>
+@foreach($banners as $banner)
+<form method="post" action="{{ route('admin.banners.update', $banner->position) }}" style="padding:14px 0;border-top:1px solid #294a56">
+@csrf
+<label>Position
+<input type="number" value="{{ $banner->position }}" readonly>
+</label>
+<label>Message
+<textarea name="message" maxlength="2000" required>{{ old('message', $banner->message) }}</textarea>
+</label>
+<label style="display:flex;align-items:center;gap:10px;margin:0 0 12px">
+<input type="hidden" name="active" value="0">
+<input type="checkbox" name="active" value="1" @checked((bool)$banner->active) style="width:auto;margin:0">
+<span>Active (1 = display, 0 = hidden)</span>
+</label>
+<button type="submit">Save banner {{ $banner->position }}</button>
+</form>
+@endforeach
+</section>
 <section class="panel" id="admin-deploy-panel" data-start-url="{{ route('admin.deploy.start') }}" data-status-url="{{ route('admin.deploy.status') }}" data-status-template="{{ route('admin.deploy.status', ['runId' => '__RUN_ID__']) }}">
 <h2>Deploy from main</h2>
 <p class="muted">Starts the normal server deployment script over restricted SSH. The deployment keeps running if you leave this page; the application may be briefly unavailable while it restarts.</p>
