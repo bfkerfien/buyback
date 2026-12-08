@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Services\DiscordWebhookSettings;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -69,9 +70,9 @@ class SendPiMarketDailyReport extends Command
             }
         }
 
-        $webhook = (string) (config('services.discord.pi_market_webhook') ?: config('services.discord.contract_webhook', ''));
+        $webhook = (string) (app(DiscordWebhookSettings::class)->url('pi_market'));
         if ($webhook === '') {
-            $this->error('DISCORD_PI_MARKET_WEBHOOK is not configured; no daily report was sent.');
+            $this->error('The pi_market webhook is not enabled in webhook_settings; no daily report was sent.');
             return self::FAILURE;
         }
 
