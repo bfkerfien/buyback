@@ -1,12 +1,54 @@
-# Deployment outline
+# Deployment
 
-Target path: `/opt/buyback`.
+Target path: `/opt/buyback`. The production stack uses separate application, web-server, and worker images. All services continue to share the existing MariaDB, Redis, and persistent storage volumes.
 
-1. Clone `https://github.com/bfkerfien/buyback.git`.
-2. Create `.env` from `.env.example`; generate unique application/session secrets and strong DB passwords.
+## Website-only deployment
+
+Run `bash deploy-website.sh` or use **Deploy Website** in Site Admin.
+
+- Pulls the latest `main`.
+- Builds only `app` and `web`.
+- Runs Laravel database migrations and worker-list synchronization using the application image.
+- Restarts only the website application and Nginx containers.
+- Does not rebuild or restart workers.
+- Does not recreate the database or Redis volumes.
+
+## Worker-only deployment
+
+Run `bash deploy-workers.sh all` or use **Deploy All Workers** in Site Admin.
+
+To update one worker, pass its Compose service name, for example:
+
+```bash
+bash deploy-workers.sh worker_pi
+bash deploy-workers.sh worker_general
+bash deploy-workers.sh worker_ore
+bash deploy-workers.sh worker_npc_price
+bash deploy-workers.sh worker_pi_market
+```
+
+Supported targets are `worker`, `worker_pi`, `worker_general`, `worker_ore`, `worker_npc_price`, `worker_4`, `worker_pi_market`, and `scheduler`.
+
+- Builds the isolated `buyback-worker` image.
+- Restarts only the selected worker service(s).
+- Does not rebuild or restart the website.
+- Does not run migrations; deploy website/database changes first when a worker change depends on a new schema.
+
+All worker services use the same worker image, but targeted deployment only recreates the selected service. Other worker containers continue running their existing image until they are selected for deployment.
+
+## Full deployment
+
+Run `bash deploy.sh` or use **Full Deployment** in Site Admin. This remains available for coordinated changes that affect both website and workers.
+
+## Data safety
+
+The database and Redis are separate Compose services with persistent named volumes. These deployment scripts do not delete volumes or reset application data. Database schema updates are applied through Laravel migrations.
+
+## First-time setup
+
+1. Clone `https://github.com/bfkerfien/buyback.git` into `/opt/buyback`.
+2. Create `.env` from `.env.example` and configure unique application/session secrets and strong database passwords.
 3. Set `BUYBACK_DOMAIN` and `APP_URL` to the chosen hostname.
-4. Confirm the existing Docker network used by Traefik is actually named `traefik`; adjust the compose external network name if necessary.
-5. Build and start the stack only after the application entrypoints are implemented.
-6. Configure the EVE developer application callback to the exact callback URL and keep credentials only in `.env`.
-
-The Dockerfile and Compose file are a deployment scaffold, not a deployable application yet. Do not launch this scaffold in production until the server and worker binaries exist and health checks are added.
+4. Confirm the external Docker network used by Traefik is named `traefik`.
+5. Configure the EVE developer application callback to the exact public callback URL and keep credentials only in `.env`.
+6. Run the full `deploy.sh` once to build the images, initialize services, apply migrations, and configure the restricted deployment-button SSH connection.
