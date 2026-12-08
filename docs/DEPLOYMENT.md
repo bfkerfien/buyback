@@ -36,6 +36,22 @@ Supported targets are `worker`, `worker_pi`, `worker_general`, `worker_ore`, `wo
 
 All worker services use the same worker image, but targeted deployment only recreates the selected service. Other worker containers continue running their existing image until they are selected for deployment.
 
+## Discord moderation bot
+
+The bot runs as its own `discord_bot` Compose service. It does not restart the website or existing workers.
+
+1. Create a Discord application in the Discord Developer Portal, add a Bot user, and copy its token directly into the server's `/opt/buyback/.env` as `DISCORD_BOT_TOKEN=...`. Never commit the token or paste it into chat.
+2. Invite the bot to the server with the `bot` and `applications.commands` scopes. Grant it **View Channels**, **Read Message History**, and **Manage Messages** in channels it should moderate. Administrator permission is required for the moderation slash commands.
+3. Use **Deploy Discord Bot** in Site Admin, or run `bash deploy-discord-bot.sh`.
+
+Commands:
+- `/clear amount:` deletes up to 1,000 recent messages.
+- `/clear_user member: amount:` deletes recent messages from one member.
+- `/clear_all` asks for an explicit confirmation before clearing the current channel's history. Messages older than 14 days are deleted individually; large channels may take time and remain subject to Discord rate limits.
+- `/price item:` looks up the exact published item name and returns the current Buyback per-unit payout and payout percentage. The returned Buyback price applies the existing market source, item-specific payout rule, and the 350 ISK/m³ shipping deduction for one unit. An unrecognized name returns **Please revise item name.**
+
+The bot reads the Buyback MariaDB catalog, payout rules, market depth settings, and current price snapshots. Its code performs lookup queries only; it does not write to Buyback tables. Existing webhook notifications remain unchanged.
+
 ## Full deployment
 
 Run `bash deploy.sh` or use **Full Deployment** in Site Admin. This remains available for coordinated changes that affect both website and workers.
