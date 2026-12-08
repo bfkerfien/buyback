@@ -12,7 +12,7 @@ use Throwable;
 
 class RefreshJitaPrices extends Command
 {
-    protected $signature = 'buyback:refresh-jita-prices {type_ids?* : Optional EVE type IDs when refreshing selected items} {--all : Refresh every item with orders at Jita IV - Moon 4} {--worker-pi : Refresh enabled item types in worker_pi} {--worker-ore : Refresh ore/mineral/ice prices and calculate refined ore values} {--ships : Refresh all published ship hulls} {--worker-general : Refresh enabled item types in worker_general}';
+    protected $signature = 'buyback:refresh-jita-prices {type_ids?* : Optional EVE type IDs when refreshing selected items} {--all : Refresh every item with orders at Jita IV - Moon 4} {--worker-pi : Refresh enabled item types in worker_pi} {--worker-ore : Refresh ore/mineral/ice prices and calculate refined ore values} {--ships : Refresh all published ship hulls} {--worker-general : Refresh enabled item types in worker_general} {--worker-npc-price : Refresh Overseer's Personal Effects at the configured NPC station}';
     protected $description = 'Fetch Jita IV - Moon 4 market order depth and prices from EVE ESI.';
 
     public function handle(JitaMarketPriceRefresher $refresher): int
@@ -24,10 +24,41 @@ class RefreshJitaPrices extends Command
 
         $typeIds = array_values(array_unique(array_filter(array_map('intval', $this->argument('type_ids')), fn (int $id) => $id > 0)));
 
-        $modeCount = (int) $this->option('all') + (int) $this->option('worker-pi') + (int) $this->option('worker-ore') + (int) $this->option('ships') + (int) $this->option('worker-general');
+        $modeCount = (int) $this->option('all') + (int) $this->option('worker-pi') + (int) $this->option('worker-ore') + (int) $this->option('ships') + (int) $this->option('worker-general') + (int) $this->option('worker-npc-price');
         if ($modeCount > 1 || ($typeIds && $modeCount > 0)) {
             $this->error('Choose one refresh mode or provide explicit type IDs.');
             return self::FAILURE;
+        }
+
+        if ($this->option('worker-npc-price')) {
+            if ($typeIds) {
+                $this->error('Use --worker-npc-price by itself, without explicit type IDs.');
+                return self::FAILURE;
+            }
+
+            $npcTypeIds = DB::table('worker_npc_price')
+                ->where('enabled', true)
+                ->orderBy('type_id')
+                ->pluck('type_id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+
+            if (count($npcTypeIds) !== 23) {
+                $this->error('worker_npc_price must contain all 23 Overseer Personal Effects type IDs. Run buyback:sync-worker-type-lists and verify the imported EVE SDE.');
+                return self::FAILURE;
+            }
+
+            $regionId = (int) config('buyback.npc_price_region_id', 10000016);
+            $stationId = (int) config('buyback.npc_price_station_id', 60012328);
+            $source = (string) config('buyback.npc_price_source', 'esi-vellaine-5-2-concord-bureau');
+            $result = $refresher->refreshTypesAtLocation($npcTypeIds, $regionId, $stationId, $source);
+
+            $this->info('NPC Price Worker: saved buy prices for ' . $result['saved'] . ' of ' . count($npcTypeIds)
+                . ' Overseer effects at station ' . $stationId . '; ' . $result['failed'] . ' ESI requests failed.');
+
+            return $result['failed'] === 0 && $result['saved'] === count($npcTypeIds)
+                ? self::SUCCESS
+                : self::FAILURE;
         }
 
         if ($this->option('worker-general')) {
