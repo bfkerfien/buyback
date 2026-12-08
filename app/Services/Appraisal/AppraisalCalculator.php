@@ -270,11 +270,13 @@ final class AppraisalCalculator
     {
         $now = now();
 
+        $defaultPayoutPercent = preg_match('/overseer.*personal effects/i', $typeName) ? 93.00 : 80.00;
+
         $inserted = DB::table('appraisal_payout_rules')->insertOrIgnore([
             'type_id' => $typeId,
             'type_name' => $typeName,
             'updated_by' => null,
-            'payout_percent' => 80.00,
+            'payout_percent' => $defaultPayoutPercent,
             'created_at' => $now,
             'updated_at' => $now,
         ]);
