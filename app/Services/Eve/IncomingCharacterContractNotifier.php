@@ -3,6 +3,7 @@
 namespace App\Services\Eve;
 
 use App\Models\EveCharacter;
+use App\Services\DiscordWebhookSettings;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -24,10 +25,10 @@ class IncomingCharacterContractNotifier
      */
     public function poll(): array
     {
-        $webhook = (string) config('services.discord.contract_webhook');
+        $webhook = (string) app(DiscordWebhookSettings::class)->url('contracts');
 
         if ($webhook === '') {
-            return ['status' => 'disabled', 'message' => 'Discord contract notifications are not configured in application config.'];
+            return ['status' => 'disabled', 'message' => 'The contracts webhook is not enabled in the webhook_settings database table.'];
         }
 
         $character = EveCharacter::query()
