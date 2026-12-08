@@ -129,6 +129,8 @@ class SyncWorkerTypeLists extends Command
         $excludedIds = array_fill_keys(array_merge($oreIds, $piIds), true);
         $generalRows = $generalItems
             ->filter(fn ($item) => !isset($excludedIds[(int) $item->type_id]))
+            // Overseer's Personal Effects are not part of the general worker.
+            ->filter(fn ($item) => !preg_match('/overseer.*personal effect/i', (string) $item->type_name))
             ->map(fn ($item) => [
                 'type_id' => (int) $item->type_id,
                 'item_name' => $item->type_name,
