@@ -18,16 +18,25 @@ return new class extends Migration {
             ->get(['type_id', 'type_name']);
 
         foreach ($items as $item) {
-            DB::table('appraisal_payout_rules')->updateOrInsert(
-                ['type_id' => (int) $item->type_id],
-                [
+            $updated = DB::table('appraisal_payout_rules')
+                ->where('type_id', (int) $item->type_id)
+                ->update([
+                    'type_name' => $item->type_name,
+                    'payout_percent' => 93.00,
+                    'updated_by' => null,
+                    'updated_at' => $now,
+                ]);
+
+            if ($updated === 0 && !DB::table('appraisal_payout_rules')->where('type_id', (int) $item->type_id)->exists()) {
+                DB::table('appraisal_payout_rules')->insert([
+                    'type_id' => (int) $item->type_id,
                     'type_name' => $item->type_name,
                     'payout_percent' => 93.00,
                     'updated_by' => null,
                     'created_at' => $now,
                     'updated_at' => $now,
-                ]
-            );
+                ]);
+            }
         }
     }
 
