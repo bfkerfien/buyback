@@ -388,7 +388,7 @@ async def price(interaction: discord.Interaction, item: str) -> None:
 
     if result["market_price"] is None:
         await interaction.followup.send(
-            f"**{result['name']}** — payout: **{result['payout_percent']:.2f}%**\\n"
+            f"**{result['name']}** — payout: **{result['payout_percent']:.2f}%**\n"
             f"Current Buyback price is unavailable. Source: {result['source']}.",
             ephemeral=True,
         )
@@ -397,11 +397,11 @@ async def price(interaction: discord.Interaction, item: str) -> None:
     observed = result["observed_at"]
     observed_text = observed.strftime("%Y-%m-%d %H:%M UTC") if observed else "unknown"
     await interaction.followup.send(
-        f"**{result['name']}**\\n"
-        f"Buyback price (per unit): **{result['buyback_price']:,.2f} ISK**\\n"
-        f"Payout percentage: **{result['payout_percent']:.2f}%**\\n"
-        f"Market buy reference: {result['market_price']:,.2f} ISK ({result['source']})\\n"
-        f"Price updated: {observed_text}\\n"
+        f"**{result['name']}**\n"
+        f"Buyback price (per unit): **{result['buyback_price']:,.2f} ISK**\n"
+        f"Payout percentage: **{result['payout_percent']:.2f}%**\n"
+        f"Market buy reference: {result['market_price']:,.2f} ISK ({result['source']})\n"
+        f"Price updated: {observed_text}\n"
         "_Buyback price includes the 350 ISK/m³ shipping deduction for one unit._",
         ephemeral=True,
     )
