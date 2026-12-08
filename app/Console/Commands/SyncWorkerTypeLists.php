@@ -126,13 +126,22 @@ class SyncWorkerTypeLists extends Command
             ->orderBy('type_id')
             ->get();
 
-        // Overseer's Personal Effects are owned exclusively by the daily NPC Price Worker.
-        $npcPriceTypeIds = range(19400, 19422);
+        // Overseer's Personal Effects and the five selected Sleeper/Neural items belong exclusively to the NPC Price Worker.
+        $npcSpecialNames = [
+            'Neural Network Analyzer',
+            'Sleeper Data Library',
+            'Ancient Coordinates Database',
+            'Sleeper Drone AI Nexus',
+        ];
         $npcPriceItems = DB::table('eve_item_types')
             ->where('published', true)
-            ->whereIn('type_id', $npcPriceTypeIds)
+            ->where(function ($query) use ($npcSpecialNames) {
+                $query->whereBetween('type_id', [19400, 19422])
+                    ->orWhereIn('type_name', $npcSpecialNames);
+            })
             ->orderBy('type_id')
             ->get(['type_id', 'type_name']);
+        $npcPriceTypeIds = $npcPriceItems->pluck('type_id')->map(fn ($id) => (int) $id)->all();
         $npcPriceRows = $npcPriceItems->map(fn ($item) => [
             'type_id' => (int) $item->type_id,
             'item_name' => $item->type_name,
@@ -143,9 +152,11 @@ class SyncWorkerTypeLists extends Command
         if ($npcPriceRows) {
             DB::table('worker_npc_price')->upsert($npcPriceRows, ['type_id'], ['item_name', 'updated_at']);
         }
-        DB::table('worker_npc_price')->whereNotIn('type_id', $npcPriceTypeIds)->delete();
-        if ($npcPriceItems->count() !== count($npcPriceTypeIds)) {
-            $this->warn('NPC Price Worker list contains ' . $npcPriceItems->count() . ' of 23 expected Overseer item types; verify the imported published EVE SDE.');
+        if ($npcPriceTypeIds) {
+            DB::table('worker_npc_price')->whereNotIn('type_id', $npcPriceTypeIds)->delete();
+        }
+        if (count($npcPriceTypeIds) !== 27) {
+            $this->warn('NPC Price Worker list contains ' . count($npcPriceTypeIds) . ' items; expected 23 Overseer effects plus 4 selected NPC-priced items. Verify the imported published EVE SDE.');
         }
 
         $excludedIds = array_fill_keys(array_merge($oreIds, $piIds, $npcPriceTypeIds), true);
@@ -173,7 +184,7 @@ class SyncWorkerTypeLists extends Command
             . DB::table('worker_general')->count() . ' general, '
             . DB::table('worker_pi')->count() . ' PI, '
             . DB::table('worker_ore')->count() . ' ore/ice/material items, '
-            . DB::table('worker_npc_price')->count() . ' NPC-priced Overseer effects.');
+            . DB::table('worker_npc_price')->count() . ' NPC-priced items.');
 
         return self::SUCCESS;
     }
