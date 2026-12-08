@@ -7,9 +7,14 @@ use RuntimeException;
 
 final class AdminDeploymentClient
 {
-    public function start(): array
+    public function start(string $target = 'full'): array
     {
-        return $this->request('start');
+        $allowedTargets = ['full', 'website', 'workers', 'worker', 'worker_pi', 'worker_general', 'worker_ore', 'worker_npc_price', 'worker_4', 'worker_pi_market', 'scheduler'];
+        if (!in_array($target, $allowedTargets, true)) {
+            throw new RuntimeException('Invalid deployment target.');
+        }
+
+        return $this->request('start ' . $target);
     }
 
     public function status(?string $runId = null): array
