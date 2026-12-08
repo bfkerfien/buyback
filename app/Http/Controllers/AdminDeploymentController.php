@@ -13,8 +13,12 @@ class AdminDeploymentController extends Controller
     {
         abort_unless($request->user()?->isAdmin(), 403);
 
+        $validated = $request->validate([
+            'target' => ['required', 'string', 'in:full,website,workers,worker,worker_pi,worker_general,worker_ore,worker_npc_price,worker_4,worker_pi_market,scheduler'],
+        ]);
+
         try {
-            return response()->json($deployment->start(), 202);
+            return response()->json($deployment->start($validated['target']), 202);
         } catch (RuntimeException $exception) {
             return response()->json(['message' => $exception->getMessage()], 503);
         }
