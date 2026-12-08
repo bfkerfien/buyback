@@ -9,7 +9,7 @@ final class AdminDeploymentClient
 {
     public function start(string $target = 'full'): array
     {
-        $allowedTargets = ['full', 'website', 'workers', 'worker', 'worker_pi', 'worker_general', 'worker_ore', 'worker_npc_price', 'worker_4', 'worker_pi_market', 'scheduler'];
+        $allowedTargets = ['full', 'website', 'workers', 'worker', 'worker_pi', 'worker_general', 'worker_ore', 'worker_npc_price', 'worker_4', 'worker_pi_market', 'scheduler', 'discord_bot'];
         if (!in_array($target, $allowedTargets, true)) {
             throw new RuntimeException('Invalid deployment target.');
         }
