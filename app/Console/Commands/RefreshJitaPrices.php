@@ -139,7 +139,7 @@ class RefreshJitaPrices extends Command
      *
      * @return array<int, int>
      */
-    private function workerOneRefreshTypeIds(): array
+    private function workerGeneralRefreshTypeIds(): array
     {
         $oreTypeIds = DB::table('worker_ore')->pluck('type_id')->map(fn ($id) => (int) $id)->all();
         $piTypeIds = DB::table('worker_pi')->pluck('type_id')->map(fn ($id) => (int) $id)->all();
@@ -169,8 +169,14 @@ class RefreshJitaPrices extends Command
             DB::table('worker_general')->whereIn('type_id', array_keys($excludedIds))->delete();
         }
 
+        // Never monitor or refresh Overseer's Personal Effects in worker_general.
+        DB::table('worker_general')
+            ->whereRaw('LOWER(item_name) LIKE ?', ['%overseer%personal effect%'])
+            ->delete();
+
         return DB::table('worker_general')
             ->where('enabled', true)
+            ->whereRaw('LOWER(item_name) NOT LIKE ?', ['%overseer%personal effect%'])
             ->orderBy('type_id')
             ->pluck('type_id')
             ->map(fn ($id) => (int) $id)
