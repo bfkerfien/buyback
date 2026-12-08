@@ -14,7 +14,7 @@ final class DiscordAppraisalNotifier
     {
         $webhook = (string) app(DiscordWebhookSettings::class)->url('appraisals');
 
-        if ($webhook === '') {
+        if (!$webhook) {
             return;
         }
 
