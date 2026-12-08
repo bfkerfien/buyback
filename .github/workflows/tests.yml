@@ -53,7 +53,7 @@ jobs:
       - name: Apply migrations for feature tests
         run: php artisan migrate --force
       - name: Check deployment script syntax
-        run: bash -n deploy.sh && bash -n deploy-button.sh && bash -n deploy-website.sh && bash -n deploy-workers.sh
+        run: bash -n deploy.sh && bash -n deploy-button.sh && bash -n deploy-website.sh && bash -n deploy-workers.sh && bash -n deploy-discord-bot.sh
       - name: Check deploy button rejects arbitrary remote commands
         run: |
           set +e
@@ -65,6 +65,8 @@ jobs:
       - name: Check PHP syntax
         run: |
           find app bootstrap config database routes tests -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Check Discord bot Python syntax
+        run: python -m py_compile discord-bot/bot.py
       - name: Run test suite
         run: vendor/bin/phpunit
 
@@ -85,7 +87,7 @@ jobs:
       - name: Validate Compose configuration
         run: docker compose config --quiet
       - name: Build all deployment images
-        run: docker compose build --pull app web worker_general
+        run: docker compose build --pull app web worker_general discord_bot
       - name: Create external Traefik network for Compose validation
         run: docker network create traefik
       - name: Start database and Redis
