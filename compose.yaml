@@ -113,6 +113,23 @@ services:
     networks:
       - internal
 
+  worker_npc_price:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    command: ["sh", "/var/www/html/docker/worker_npc_price.sh"]
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+    volumes:
+      - buyback-storage:/var/www/html/storage
+    networks:
+      - internal
+
   worker_4:
     build:
       context: .
