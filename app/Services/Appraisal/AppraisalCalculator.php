@@ -31,10 +31,18 @@ final class AppraisalCalculator
 
         $appraisalPayoutRules = DB::table('appraisal_payout_rules')->get()->keyBy('type_id');
         $marketOrderDepths = DB::table('market_order_depth')->pluck('buy_depth', 'type_id');
-        // These are the complete 23 Overseer's Personal Effects type IDs.
-        // Route them to the NPC source even before the worker's list has synced,
-        // so they can never silently fall back to Jita.
-        $npcPriceTypeIds = array_fill_keys(range(19400, 19422), true);
+        // All enabled NPC worker items are priced only from the configured NPC station.
+        $npcPriceRows = DB::table('worker_npc_price')
+            ->where('enabled', true)
+            ->get(['type_id', 'item_name'])
+            ->keyBy('type_id');
+        $npcPriceTypeIds = $npcPriceRows->keys()->map(fn ($id) => (int) $id)->flip()->all();
+        $npcDepth100Names = [
+            'neural network analyzer',
+            'sleeper data library',
+            'ancient coordinates database',
+            'sleeper drone ai nexus',
+        ];
         $compressedGasTypes = DB::table('eve_item_types as t')
             ->join('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
             ->where('t.published', true)
@@ -95,7 +103,8 @@ final class AppraisalCalculator
             // NPC Price Worker snapshot at Vellaine V - Moon 2 - CONCORD Bureau.
             // They never fall back to Jita, even if a Jita price exists.
             if (isset($npcPriceTypeIds[(int) $type->type_id])) {
-                $directDepth = 1; // Best buy order at the configured NPC station.
+                $npcItemName = mb_strtolower((string) ($npcPriceRows->get((int) $type->type_id)->item_name ?? $type->type_name));
+                $directDepth = in_array($npcItemName, $npcDepth100Names, true) ? 100 : 1;
                 $marketPrice = $this->currentNpcPrice((int) $type->type_id, $directDepth);
                 if ($marketPrice === null) {
                     $unpricedTypes[] = $item['name'] . ' (NPC Price Worker has no current Vellaine buy price)';
@@ -293,7 +302,7 @@ final class AppraisalCalculator
     {
         $now = now();
 
-        $defaultPayoutPercent = preg_match('/overseer.*personal effects/i', $typeName) ? 93.00 : 80.00;
+        $defaultPayoutPercent = preg_match('/overseer.*personal effects/i', $typeName) ? 93.00 : (stripos($typeName, 'filament') !== false ? 92.00 : 80.00);
 
         $inserted = DB::table('appraisal_payout_rules')->insertOrIgnore([
             'type_id' => $typeId,
