@@ -27,7 +27,7 @@ class IncomingCharacterContractNotifier
     {
         $webhook = (string) app(DiscordWebhookSettings::class)->url('contracts');
 
-        if ($webhook === '') {
+        if (!$webhook) {
             return ['status' => 'disabled', 'message' => 'The contracts webhook is not enabled in the webhook_settings database table.'];
         }
 
