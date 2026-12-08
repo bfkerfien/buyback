@@ -215,7 +215,7 @@ class RefreshJitaPrices extends Command
     {
         $oreTypeIds = DB::table('worker_ore')->pluck('type_id')->map(fn ($id) => (int) $id)->all();
         $piTypeIds = DB::table('worker_pi')->pluck('type_id')->map(fn ($id) => (int) $id)->all();
-        $excludedIds = array_fill_keys(array_merge($oreTypeIds, $piTypeIds), true);
+        $excludedIds = array_fill_keys(array_merge($oreTypeIds, $piTypeIds, range(19400, 19422)), true);
         $now = now();
 
         $generalRows = DB::table('appraisal_quote_items')
