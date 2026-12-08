@@ -12,7 +12,7 @@ final class DiscordAppraisalNotifier
      */
     public function send(array $appraisal): void
     {
-        $webhook = (string) config('services.discord.appraisal_webhook');
+        $webhook = (string) app(DiscordWebhookSettings::class)->url('appraisals');
 
         if ($webhook === '') {
             return;
