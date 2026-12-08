@@ -173,6 +173,16 @@ services:
     networks:
       - internal
 
+  discord_bot:
+    image: buyback-discord-bot:latest
+    build:
+      context: .
+      dockerfile: discord-bot/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    networks:
+      - internal
+
   scheduler:
     image: buyback-worker:latest
     build:
