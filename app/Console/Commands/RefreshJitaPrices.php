@@ -12,7 +12,7 @@ use Throwable;
 
 class RefreshJitaPrices extends Command
 {
-    protected $signature = 'buyback:refresh-jita-prices {type_ids?* : Optional EVE type IDs when refreshing selected items} {--all : Refresh every item with orders at Jita IV - Moon 4} {--worker-pi : Refresh enabled item types in worker_pi} {--worker-ore : Refresh ore/mineral/ice prices and calculate refined ore values} {--ships : Refresh all published ship hulls} {--worker-general : Refresh enabled item types in worker_general} {--worker-npc-price : Refresh Overseer Personal Effects at the configured NPC station}';
+    protected $signature = 'buyback:refresh-jita-prices {type_ids?* : Optional EVE type IDs when refreshing selected items} {--all : Refresh every item with orders at Jita IV - Moon 4} {--worker-pi : Refresh enabled item types in worker_pi} {--worker-ore : Refresh ore/mineral/ice prices and calculate refined ore values} {--ships : Refresh all published ship hulls} {--worker-general : Refresh enabled item types in worker_general} {--worker-npc-price : Refresh NPC-priced items at the configured NPC station}';
     protected $description = 'Fetch Jita market prices and dedicated NPC Price Worker prices from EVE ESI.';
 
     public function handle(JitaMarketPriceRefresher $refresher): int
@@ -41,32 +41,14 @@ class RefreshJitaPrices extends Command
                 return self::FAILURE;
             }
 
-            $npcSdeItems = DB::table('eve_item_types')
-                ->where('published', true)
-                ->whereIn('type_id', range(19400, 19422))
-                ->orderBy('type_id')
-                ->get(['type_id', 'type_name']);
-            if ($npcSdeItems->isNotEmpty()) {
-                $now = now();
-                $npcRows = $npcSdeItems->map(fn ($item) => [
-                    'type_id' => (int) $item->type_id,
-                    'item_name' => $item->type_name,
-                    'enabled' => true,
-                    'created_at' => $now,
-                    'updated_at' => $now,
-                ])->all();
-                DB::table('worker_npc_price')->upsert($npcRows, ['type_id'], ['item_name', 'updated_at']);
-            }
-
-            $npcTypeIds = DB::table('worker_npc_price')
+            $npcTypeRows = DB::table('worker_npc_price')
                 ->where('enabled', true)
                 ->orderBy('type_id')
-                ->pluck('type_id')
-                ->map(fn ($id) => (int) $id)
-                ->all();
+                ->get(['type_id', 'item_name']);
+            $npcTypeIds = $npcTypeRows->pluck('type_id')->map(fn ($id) => (int) $id)->all();
 
-            if (count($npcTypeIds) !== 23) {
-                $this->error('worker_npc_price must contain all 23 Overseer Personal Effects type IDs. Run buyback:sync-worker-type-lists and verify the imported EVE SDE.');
+            if (count($npcTypeIds) !== 27) {
+                $this->error('worker_npc_price must contain 27 enabled items (23 Overseer effects plus 4 selected items). Run buyback:sync-worker-type-lists and verify the imported EVE SDE.');
                 return self::FAILURE;
             }
 
@@ -81,10 +63,22 @@ class RefreshJitaPrices extends Command
             $regionId = (int) config('buyback.npc_price_region_id', 10000016);
             $stationId = (int) config('buyback.npc_price_station_id', 60012328);
             $source = (string) config('buyback.npc_price_source', 'esi-vellaine-5-2-concord-bureau');
-            $result = $refresher->refreshTypesAtLocation($npcTypeIds, $regionId, $stationId, $source, array_fill_keys($npcTypeIds, 1), true);
+            $npcDepths = array_fill_keys($npcTypeIds, 1);
+            $depth100Names = [
+                'Neural Network Analyzer',
+                'Sleeper Data Library',
+                'Ancient Coordinates Database',
+                'Sleeper Drone AI Nexus',
+            ];
+            foreach ($npcTypeRows as $npcItem) {
+                if (in_array($npcItem->item_name, $depth100Names, true)) {
+                    $npcDepths[(int) $npcItem->type_id] = 100;
+                }
+            }
+            $result = $refresher->refreshTypesAtLocation($npcTypeIds, $regionId, $stationId, $source, $npcDepths, true);
 
             $this->info('NPC Price Worker: saved buy prices for ' . $result['saved'] . ' of ' . count($npcTypeIds)
-                . ' Overseer effects at station ' . $stationId . '; ' . $result['failed'] . ' ESI requests failed.');
+                . ' NPC-priced items at station ' . $stationId . '; ' . $result['failed'] . ' ESI requests failed.');
 
             if ($result['failed'] === 0 && $result['saved'] === count($npcTypeIds)) {
                 $completedAt = now();
@@ -215,7 +209,8 @@ class RefreshJitaPrices extends Command
     {
         $oreTypeIds = DB::table('worker_ore')->pluck('type_id')->map(fn ($id) => (int) $id)->all();
         $piTypeIds = DB::table('worker_pi')->pluck('type_id')->map(fn ($id) => (int) $id)->all();
-        $excludedIds = array_fill_keys(array_merge($oreTypeIds, $piTypeIds, range(19400, 19422)), true);
+        $npcTypeIds = DB::table('worker_npc_price')->pluck('type_id')->map(fn ($id) => (int) $id)->all();
+        $excludedIds = array_fill_keys(array_merge($oreTypeIds, $piTypeIds, $npcTypeIds, range(19400, 19422)), true);
         $now = now();
 
         $generalRows = DB::table('appraisal_quote_items')
@@ -241,7 +236,7 @@ class RefreshJitaPrices extends Command
             DB::table('worker_general')->whereIn('type_id', array_keys($excludedIds))->delete();
         }
 
-        // Never monitor or refresh Overseer's Personal Effects in worker_general.
+        // Never monitor or refresh NPC-priced items in worker_general.
         DB::table('worker_general')
             ->whereRaw('LOWER(item_name) LIKE ?', ['%overseer%personal effect%'])
             ->delete();
