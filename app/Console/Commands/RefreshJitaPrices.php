@@ -36,6 +36,23 @@ class RefreshJitaPrices extends Command
                 return self::FAILURE;
             }
 
+            $npcSdeItems = DB::table('eve_item_types')
+                ->where('published', true)
+                ->whereIn('type_id', range(19400, 19422))
+                ->orderBy('type_id')
+                ->get(['type_id', 'type_name']);
+            if ($npcSdeItems->isNotEmpty()) {
+                $now = now();
+                $npcRows = $npcSdeItems->map(fn ($item) => [
+                    'type_id' => (int) $item->type_id,
+                    'item_name' => $item->type_name,
+                    'enabled' => true,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ])->all();
+                DB::table('worker_npc_price')->upsert($npcRows, ['type_id'], ['item_name', 'updated_at']);
+            }
+
             $npcTypeIds = DB::table('worker_npc_price')
                 ->where('enabled', true)
                 ->orderBy('type_id')
