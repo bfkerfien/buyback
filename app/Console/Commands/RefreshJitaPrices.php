@@ -13,7 +13,7 @@ use Throwable;
 class RefreshJitaPrices extends Command
 {
     protected $signature = 'buyback:refresh-jita-prices {type_ids?* : Optional EVE type IDs when refreshing selected items} {--all : Refresh every item with orders at Jita IV - Moon 4} {--worker-pi : Refresh enabled item types in worker_pi} {--worker-ore : Refresh ore/mineral/ice prices and calculate refined ore values} {--ships : Refresh all published ship hulls} {--worker-general : Refresh enabled item types in worker_general} {--worker-npc-price : Refresh Overseer's Personal Effects at the configured NPC station}';
-    protected $description = 'Fetch Jita IV - Moon 4 market order depth and prices from EVE ESI.';
+    protected $description = 'Fetch Jita market prices and dedicated NPC Price Worker prices from EVE ESI.';
 
     public function handle(JitaMarketPriceRefresher $refresher): int
     {
