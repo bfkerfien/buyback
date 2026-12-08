@@ -1,5 +1,8 @@
+import asyncio
 import logging
 import os
+
+import pymysql
 
 import discord
 from discord import app_commands
@@ -196,6 +199,212 @@ async def clear_all(interaction: discord.Interaction) -> None:
         ephemeral=True,
     )
     view.message = await interaction.original_response()
+
+
+def lookup_buyback_price(item_name: str) -> dict | None:
+    """Read the same current market source and payout settings used by the Buyback calculator."""
+    connection = pymysql.connect(
+        host=os.getenv("DB_HOST", "db"),
+        port=int(os.getenv("DB_PORT", "3306")),
+        user=os.environ["DB_USERNAME"],
+        password=os.environ["DB_PASSWORD"],
+        database=os.environ["DB_DATABASE"],
+        connect_timeout=5,
+        read_timeout=10,
+        write_timeout=5,
+        cursorclass=pymysql.cursors.DictCursor,
+        autocommit=True,
+    )
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT t.type_id, t.type_name, t.volume,
+                       g.category_id, g.category_name
+                FROM eve_item_types AS t
+                LEFT JOIN eve_item_groups AS g ON g.group_id = t.group_id
+                WHERE t.published = 1 AND LOWER(t.type_name) = LOWER(%s)
+                LIMIT 1
+                """,
+                (item_name.strip(),),
+            )
+            item = cursor.fetchone()
+            if not item:
+                return None
+
+            type_id = int(item["type_id"])
+            cursor.execute(
+                "SELECT payout_percent FROM appraisal_payout_rules WHERE type_id = %s LIMIT 1",
+                (type_id,),
+            )
+            payout = cursor.fetchone()
+            if payout:
+                payout_percent = float(payout["payout_percent"])
+            else:
+                name = item["type_name"]
+                payout_percent = 93.0 if "overseer" in name.lower() and "personal effects" in name.lower() else (
+                    92.0 if "filament" in name.lower() else 80.0
+                )
+
+            cursor.execute(
+                "SELECT buy_depth FROM market_order_depth WHERE type_id = %s LIMIT 1",
+                (type_id,),
+            )
+            depth_row = cursor.fetchone()
+            depth = max(1, int(depth_row["buy_depth"])) if depth_row else 2000
+
+            cursor.execute(
+                "SELECT item_name FROM worker_npc_price WHERE type_id = %s AND enabled = 1 LIMIT 1",
+                (type_id,),
+            )
+            npc_item = cursor.fetchone()
+
+            region_id = os.getenv("BUYBACK_REGION_ID", "10000002")
+            source_label = "Jita buy"
+            price = None
+            observed_at = None
+
+            if npc_item:
+                npc_name = (npc_item.get("item_name") or item["type_name"]).lower()
+                npc_depth = 100 if npc_name in {
+                    "neural network analyzer",
+                    "sleeper data library",
+                    "ancient coordinates database",
+                    "sleeper drone ai nexus",
+                } else 1
+                npc_region = os.getenv("BUYBACK_NPC_PRICE_REGION_ID", "10000016")
+                npc_source = os.getenv(
+                    "BUYBACK_NPC_PRICE_SOURCE", "esi-vellaine-5-2-concord-bureau"
+                ) + f"-depth-{npc_depth}"
+                cursor.execute(
+                    """
+                    SELECT buy_price, buy_observed_at
+                    FROM market_price_current
+                    WHERE type_id = %s AND region_id = %s AND source = %s
+                      AND buy_price > 0
+                      AND (buy_depth_null_count IS NULL OR buy_depth_null_count = 0)
+                    ORDER BY buy_observed_at DESC LIMIT 1
+                    """,
+                    (type_id, npc_region, npc_source),
+                )
+                row = cursor.fetchone()
+                source_label = "Vellaine NPC buy"
+            elif int(item.get("category_id") or 0) == 25:
+                cursor.execute(
+                    """
+                    SELECT buy_price, buy_observed_at
+                    FROM market_price_current
+                    WHERE type_id = %s AND region_id = %s
+                      AND source = 'worker-ore-refined-value' AND buy_price > 0
+                    ORDER BY buy_observed_at DESC LIMIT 1
+                    """,
+                    (type_id, region_id),
+                )
+                row = cursor.fetchone()
+                source_label = "Worker ore refined value"
+            else:
+                market_type_id = type_id
+                market_depth = depth
+                # Gas appraisals use the corresponding compressed-gas price.
+                compressed_name = item["type_name"] if item["type_name"].lower().startswith("compressed ") else "Compressed " + item["type_name"]
+                cursor.execute(
+                    """
+                    SELECT t.type_id
+                    FROM eve_item_types AS t
+                    JOIN eve_item_groups AS g ON g.group_id = t.group_id
+                    WHERE t.published = 1 AND g.group_name = 'Compressed Gas'
+                      AND LOWER(t.type_name) = LOWER(%s)
+                    LIMIT 1
+                    """,
+                    (compressed_name,),
+                )
+                gas = cursor.fetchone()
+                if gas:
+                    market_type_id = int(gas["type_id"])
+                    cursor.execute(
+                        "SELECT buy_depth FROM market_order_depth WHERE type_id = %s LIMIT 1",
+                        (market_type_id,),
+                    )
+                    gas_depth = cursor.fetchone()
+                    market_depth = max(1, int(gas_depth["buy_depth"])) if gas_depth else 2000
+                    source_label = "Jita buy (compressed gas reference)"
+                source = f"esi-jita-4-4-depth-{market_depth}"
+                cursor.execute(
+                    """
+                    SELECT buy_price, buy_observed_at
+                    FROM market_price_current
+                    WHERE type_id = %s AND region_id = %s AND source = %s
+                      AND buy_price > 0
+                      AND (buy_depth_null_count IS NULL OR buy_depth_null_count = 0)
+                    ORDER BY buy_observed_at DESC LIMIT 1
+                    """,
+                    (market_type_id, region_id, source),
+                )
+                row = cursor.fetchone()
+
+            if not row:
+                return {
+                    "name": item["type_name"],
+                    "payout_percent": payout_percent,
+                    "market_price": None,
+                    "buyback_price": None,
+                    "source": source_label,
+                    "observed_at": None,
+                }
+
+            market_price = float(row["buy_price"])
+            shipping_per_unit = max(0.0, float(item.get("volume") or 0.0)) * 350.0
+            buyback_price = max(0.0, market_price * payout_percent / 100.0 - shipping_per_unit)
+            return {
+                "name": item["type_name"],
+                "payout_percent": payout_percent,
+                "market_price": market_price,
+                "buyback_price": buyback_price,
+                "source": source_label,
+                "observed_at": row.get("buy_observed_at"),
+            }
+    finally:
+        connection.close()
+
+
+@bot.tree.command(name="price", description="Check the current Buyback price and payout percentage for an item.")
+@app_commands.describe(item="Exact published EVE item name")
+@app_commands.checks.guild_only()
+async def price(interaction: discord.Interaction, item: str) -> None:
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    try:
+        result = await asyncio.to_thread(lookup_buyback_price, item)
+    except (KeyError, pymysql.MySQLError, ValueError):
+        log.exception("Buyback price lookup failed")
+        await interaction.followup.send(
+            "Buyback price lookup is temporarily unavailable. Please try again later.",
+            ephemeral=True,
+        )
+        return
+
+    if result is None:
+        await interaction.followup.send("Please revise item name.", ephemeral=True)
+        return
+
+    if result["market_price"] is None:
+        await interaction.followup.send(
+            f"**{result['name']}** — payout: **{result['payout_percent']:.2f}%**\\n"
+            f"Current Buyback price is unavailable. Source: {result['source']}.",
+            ephemeral=True,
+        )
+        return
+
+    observed = result["observed_at"]
+    observed_text = observed.strftime("%Y-%m-%d %H:%M UTC") if observed else "unknown"
+    await interaction.followup.send(
+        f"**{result['name']}**\\n"
+        f"Buyback price (per unit): **{result['buyback_price']:,.2f} ISK**\\n"
+        f"Payout percentage: **{result['payout_percent']:.2f}%**\\n"
+        f"Market buy reference: {result['market_price']:,.2f} ISK ({result['source']})\\n"
+        f"Price updated: {observed_text}\\n"
+        "_Buyback price includes the 350 ISK/m³ shipping deduction for one unit._",
+        ephemeral=True,
+    )
 
 
 @bot.tree.error
