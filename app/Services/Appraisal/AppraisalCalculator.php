@@ -31,10 +31,10 @@ final class AppraisalCalculator
 
         $appraisalPayoutRules = DB::table('appraisal_payout_rules')->get()->keyBy('type_id');
         $marketOrderDepths = DB::table('market_order_depth')->pluck('buy_depth', 'type_id');
-        $npcPriceTypeIds = array_fill_keys(
-            DB::table('worker_npc_price')->pluck('type_id')->map(fn ($id) => (int) $id)->all(),
-            true
-        );
+        // These are the complete 23 Overseer's Personal Effects type IDs.
+        // Route them to the NPC source even before the worker's list has synced,
+        // so they can never silently fall back to Jita.
+        $npcPriceTypeIds = array_fill_keys(range(19400, 19422), true);
         $compressedGasTypes = DB::table('eve_item_types as t')
             ->join('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
             ->where('t.published', true)
