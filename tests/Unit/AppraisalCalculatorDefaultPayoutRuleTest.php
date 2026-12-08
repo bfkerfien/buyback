@@ -47,14 +47,25 @@ class AppraisalCalculatorDefaultPayoutRuleTest extends TestCase
     public function test_discord_alert_identifies_server_created_item_and_rate(): void
     {
         Http::fake();
-        config(['services.discord.appraisal_webhook' => 'https://discord.test/payout-alerts']);
+        $url = 'https://discord.com/api/webhooks/123456789/test-token';
+        DB::table('webhook_settings')->where('name', 'appraisals')->update([
+            'webhook_url' => $url,
+            'enabled' => true,
+        ]);
 
-        app(DiscordDefaultPayoutRuleNotifier::class)->send(62508, 'Test Item');
+        try {
+            app(DiscordDefaultPayoutRuleNotifier::class)->send(62508, 'Test Item');
 
-        Http::assertSent(fn ($request) =>
-            $request->url() === 'https://discord.test/payout-alerts'
-            && $request['content'] === 'The server automatically created an 80% appraisal payout rule for Test Item (type ID 62508).'
-            && $request['allowed_mentions'] === ['parse' => []]
-        );
+            Http::assertSent(fn ($request) =>
+                $request->url() === $url
+                && $request['content'] === 'The server automatically created an 80% appraisal payout rule for Test Item (type ID 62508).'
+                && $request['allowed_mentions'] === ['parse' => []]
+            );
+        } finally {
+            DB::table('webhook_settings')->where('name', 'appraisals')->update([
+                'webhook_url' => null,
+                'enabled' => true,
+            ]);
+        }
     }
 }
