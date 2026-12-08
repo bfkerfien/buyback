@@ -48,6 +48,14 @@ class RefreshJitaPrices extends Command
                 return self::FAILURE;
             }
 
+            $lastSuccessfulRun = DB::table('buyback_system_status')
+                ->where('status_key', 'npc_price_worker_last_success_at')
+                ->value('status_value');
+            if ($lastSuccessfulRun && strtotime((string) $lastSuccessfulRun) > now()->subDay()->timestamp) {
+                $this->info('NPC Price Worker: daily refresh already completed within the last 24 hours; skipping.');
+                return self::SUCCESS;
+            }
+
             $regionId = (int) config('buyback.npc_price_region_id', 10000016);
             $stationId = (int) config('buyback.npc_price_station_id', 60012328);
             $source = (string) config('buyback.npc_price_source', 'esi-vellaine-5-2-concord-bureau');
@@ -56,9 +64,20 @@ class RefreshJitaPrices extends Command
             $this->info('NPC Price Worker: saved buy prices for ' . $result['saved'] . ' of ' . count($npcTypeIds)
                 . ' Overseer effects at station ' . $stationId . '; ' . $result['failed'] . ' ESI requests failed.');
 
-            return $result['failed'] === 0 && $result['saved'] === count($npcTypeIds)
-                ? self::SUCCESS
-                : self::FAILURE;
+            if ($result['failed'] === 0 && $result['saved'] === count($npcTypeIds)) {
+                $completedAt = now();
+                DB::table('buyback_system_status')->updateOrInsert(
+                    ['status_key' => 'npc_price_worker_last_success_at'],
+                    [
+                        'status_value' => $completedAt->toDateTimeString(),
+                        'created_at' => $completedAt,
+                        'updated_at' => $completedAt,
+                    ]
+                );
+                return self::SUCCESS;
+            }
+
+            return self::FAILURE;
         }
 
         if ($this->option('worker-general')) {
