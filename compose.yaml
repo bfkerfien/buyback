@@ -1,5 +1,6 @@
 services:
   app:
+    image: buyback-app:latest
     build:
       context: .
       dockerfile: Dockerfile
@@ -26,6 +27,7 @@ services:
       - internal
 
   web:
+    image: buyback-web:latest
     build:
       context: .
       dockerfile: docker/nginx/Dockerfile
@@ -46,9 +48,10 @@ services:
       - "traefik.http.services.buyback.loadbalancer.server.port=80"
 
   worker:
+    image: buyback-worker:latest
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.worker
     restart: unless-stopped
     env_file: .env
     command: ["php", "artisan", "queue:work", "--tries=3", "--timeout=80"]
@@ -63,9 +66,10 @@ services:
       - internal
 
   worker_pi:
+    image: buyback-worker:latest
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.worker
     restart: unless-stopped
     env_file: .env
     command: ["sh", "/var/www/html/docker/worker_pi.sh"]
@@ -80,9 +84,10 @@ services:
       - internal
 
   worker_general:
+    image: buyback-worker:latest
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.worker
     restart: unless-stopped
     env_file: .env
     command: ["sh", "/var/www/html/docker/worker_general.sh"]
@@ -97,9 +102,10 @@ services:
       - internal
 
   worker_ore:
+    image: buyback-worker:latest
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.worker
     restart: unless-stopped
     env_file: .env
     command: ["sh", "/var/www/html/docker/worker_ore.sh"]
@@ -114,9 +120,10 @@ services:
       - internal
 
   worker_npc_price:
+    image: buyback-worker:latest
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.worker
     restart: unless-stopped
     env_file: .env
     command: ["sh", "/var/www/html/docker/worker_npc_price.sh"]
@@ -131,9 +138,10 @@ services:
       - internal
 
   worker_4:
+    image: buyback-worker:latest
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.worker
     restart: unless-stopped
     env_file: .env
     command: ["php", "artisan", "queue:work", "--queue=worker_4", "--tries=1", "--timeout=300", "--sleep=1"]
@@ -148,9 +156,10 @@ services:
       - internal
 
   worker_pi_market:
+    image: buyback-worker:latest
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.worker
     restart: unless-stopped
     env_file: .env
     command: ["php", "artisan", "queue:work", "redis_pi_market", "--queue=pi_market", "--tries=1", "--timeout=900", "--sleep=1"]
@@ -165,9 +174,10 @@ services:
       - internal
 
   scheduler:
+    image: buyback-worker:latest
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.worker
     restart: unless-stopped
     env_file: .env
     command: ["php", "artisan", "schedule:work"]
