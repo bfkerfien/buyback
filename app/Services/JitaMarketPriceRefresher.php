@@ -21,9 +21,9 @@ final class JitaMarketPriceRefresher
         $result = $this->refreshTypes($typeIds, $depthsByType);
         if ($result['saved'] !== count($typeIds) || $result['failed'] > 0) {
             throw new \RuntimeException(
-                'Could not refresh current Jita market prices for every appraisal item. '
+                'Could not refresh current market prices for every requested item. '
                 . $result['saved'] . ' of ' . count($typeIds) . ' item types refreshed; '
-                . $result['failed'] . ' ESI requests failed. Please retry the appraisal.'
+                . $result['failed'] . ' ESI requests failed. Please retry the refresh.'
             );
         }
     }
@@ -31,6 +31,23 @@ final class JitaMarketPriceRefresher
     /** @return array{saved:int,failed:int} */
     public function refreshTypes(array $typeIds, array $depthsByType = []): array
     {
+        return $this->refreshTypesAtLocation(
+            $typeIds,
+            (int) config('buyback.region_id', 10000002),
+            (int) config('buyback.jita_station_id', 60003760),
+            'esi-jita-4-4',
+            $depthsByType
+        );
+    }
+
+    /** Refresh buy/sell prices from one specific NPC station in its market region. */
+    public function refreshTypesAtLocation(
+        array $typeIds,
+        int $regionId,
+        int $stationId,
+        string $sourcePrefix,
+        array $depthsByType = []
+    ): array {
         $typeIds = $this->normalizeTypeIds($typeIds);
         $depthsByType = $this->resolveDepths($typeIds, $depthsByType);
         $saved = 0;
@@ -40,7 +57,7 @@ final class JitaMarketPriceRefresher
             try {
                 // An empty but successful order-book response is also a null
                 // depth result and must be counted by MarketPriceCurrentWriter.
-                $orders = $this->fetchTypeOrders($typeId);
+                $orders = $this->fetchTypeOrders($typeId, $regionId, $stationId);
                 $depth = max(1, (int) ($depthsByType[$typeId] ?? 1));
                 $buyOrders = array_values(array_filter($orders, fn (array $order) => $order['is_buy_order']));
                 $sell = null;
@@ -57,8 +74,8 @@ final class JitaMarketPriceRefresher
                 $now = now();
                 app(MarketPriceCurrentWriter::class)->store([[
                     'type_id' => $typeId,
-                    'region_id' => (string) config('buyback.region_id', '10000002'),
-                    'source' => 'esi-jita-4-4-depth-' . $depth,
+                    'region_id' => (string) $regionId,
+                    'source' => $sourcePrefix . '-depth-' . $depth,
                     'buy_price' => $buy,
                     'sell_price' => $sell,
                     'observed_at' => $now,
@@ -80,15 +97,15 @@ final class JitaMarketPriceRefresher
         return ['saved' => $saved, 'failed' => $failed];
     }
 
-    private function fetchTypeOrders(int $typeId): array
+    private function fetchTypeOrders(int $typeId, ?int $regionId = null, ?int $stationId = null): array
     {
         $http = Http::withHeaders([
             'User-Agent' => config('buyback.eve_user_agent'),
             'X-Compatibility-Date' => config('buyback.esi_compatibility_date'),
         ])->acceptJson()->timeout(10)->retry(2, 250);
 
-        $regionId = (int) config('buyback.region_id', 10000002);
-        $stationId = (int) config('buyback.jita_station_id', 60003760);
+        $regionId = $regionId ?? (int) config('buyback.region_id', 10000002);
+        $stationId = $stationId ?? (int) config('buyback.jita_station_id', 60003760);
         $pages = 1;
         $orders = [];
         for ($page = 1; $page <= $pages; $page++) {
