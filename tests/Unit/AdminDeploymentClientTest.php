@@ -24,6 +24,14 @@ class AdminDeploymentClientTest extends TestCase
         app(AdminDeploymentClient::class)->start();
     }
 
+    public function test_it_rejects_unknown_deployment_targets_before_connecting_over_ssh(): void
+    {
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Invalid deployment target.');
+
+        app(AdminDeploymentClient::class)->start('rm -rf /');
+    }
+
     public function test_it_rejects_user_supplied_run_ids_before_connecting_over_ssh(): void
     {
         $this->expectException(RuntimeException::class);
