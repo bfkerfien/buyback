@@ -66,6 +66,7 @@ case "${SSH_ORIGINAL_COMMAND:-}" in
     start|start\ *)
         target="${SSH_ORIGINAL_COMMAND#start}"
         target="${target# }"
+        [[ -n "$target" ]] || target='full'
         [[ "$target" =~ $TARGET_PATTERN ]] || { printf 'ERROR=Invalid deployment target.\n'; exit 1; }
         run_id="$(date -u '+%Y%m%dT%H%M%SZ')-$$"
         if ! mkdir "$STATE_DIR/active" 2>/dev/null; then
