@@ -12,6 +12,9 @@ command -v docker >/dev/null 2>&1 || fail "Docker is not installed or not on PAT
 docker compose version >/dev/null 2>&1 || fail "Docker Compose v2 is required."
 docker compose config --quiet || fail "Docker Compose configuration is invalid."
 
+printf '\nEnsuring the Buyback database is running...\n'
+docker compose up -d --wait db
+
 printf '\nBuilding the dedicated Discord bot image...\n'
 docker compose build discord_bot
 
