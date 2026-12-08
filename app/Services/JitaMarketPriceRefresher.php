@@ -46,7 +46,8 @@ final class JitaMarketPriceRefresher
         int $regionId,
         int $stationId,
         string $sourcePrefix,
-        array $depthsByType = []
+        array $depthsByType = [],
+        bool $npcBuyOrdersOnly = false
     ): array {
         $typeIds = $this->normalizeTypeIds($typeIds);
         $depthsByType = $this->resolveDepths($typeIds, $depthsByType);
@@ -59,7 +60,9 @@ final class JitaMarketPriceRefresher
                 // depth result and must be counted by MarketPriceCurrentWriter.
                 $orders = $this->fetchTypeOrders($typeId, $regionId, $stationId);
                 $depth = max(1, (int) ($depthsByType[$typeId] ?? 1));
-                $buyOrders = array_values(array_filter($orders, fn (array $order) => $order['is_buy_order']));
+                $buyOrders = array_values(array_filter($orders, fn (array $order) =>
+                    $order['is_buy_order'] && (!$npcBuyOrdersOnly || self::isNpcMarketOrder((int) ($order['duration'] ?? 0)))
+                ));
                 $sell = null;
                 foreach ($orders as $order) {
                     if (!$order['is_buy_order']) {
@@ -124,6 +127,7 @@ final class JitaMarketPriceRefresher
                     'is_buy_order' => (bool) ($order['is_buy_order'] ?? false),
                     'price' => $price,
                     'volume_remain' => $volume,
+                    'duration' => (int) ($order['duration'] ?? 0),
                 ];
             }
             usleep(100000);
@@ -156,6 +160,12 @@ final class JitaMarketPriceRefresher
         }
 
         return $resolved;
+    }
+
+    /** NPC-issued market orders have a duration greater than the 90-day player maximum. */
+    public static function isNpcMarketOrder(int $durationDays): bool
+    {
+        return $durationDays > 90;
     }
 
     /**
