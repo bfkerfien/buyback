@@ -31,6 +31,10 @@ final class AppraisalCalculator
 
         $appraisalPayoutRules = DB::table('appraisal_payout_rules')->get()->keyBy('type_id');
         $marketOrderDepths = DB::table('market_order_depth')->pluck('buy_depth', 'type_id');
+        $npcPriceTypeIds = array_fill_keys(
+            DB::table('worker_npc_price')->where('enabled', true)->pluck('type_id')->map(fn ($id) => (int) $id)->all(),
+            true
+        );
         $compressedGasTypes = DB::table('eve_item_types as t')
             ->join('eve_item_groups as g', 'g.group_id', '=', 't.group_id')
             ->where('t.published', true)
@@ -87,10 +91,29 @@ final class AppraisalCalculator
             $compressedGasType = $compressedGasTypes->get(mb_strtolower($compressedGasName));
             $isGas = $compressedGasType !== null;
 
+            // Overseer's Personal Effects are priced only from the dedicated
+            // NPC Price Worker snapshot at Vellaine V - Moon 2 - CONCORD Bureau.
+            // They never fall back to Jita, even if a Jita price exists.
+            if (isset($npcPriceTypeIds[(int) $type->type_id])) {
+                $directDepth = max(1, (int) $marketOrderDepths->get((int) $type->type_id, 2000));
+                $marketPrice = $this->currentNpcPrice((int) $type->type_id, $directDepth);
+                if ($marketPrice === null) {
+                    $unpricedTypes[] = $item['name'] . ' (NPC Price Worker has no current Vellaine buy price)';
+                    $unpricedItemReasons[$item['name']] = 'No current buy price is available from Vellaine V - Moon 2 - CONCORD Bureau. The NPC Price Worker updates once per day.';
+                    continue;
+                }
+
+                $unitPrice = $marketPrice['price'];
+                $price = (object) [
+                    'source' => 'market-price-current-npc-price-worker-buy',
+                    'observed_at' => $marketPrice['observed_at'],
+                ];
+                $lineValue = round($unitPrice * $pricingQuantity, 2);
+                $valuationMode = 'npc_price_worker_market';
             // Ore and ice refining valuation belongs exclusively to worker_ore.
             // The appraisal engine reads its published per-unit result and never
             // loads SDE recipes, calculates yields, or prices refined outputs.
-            if ((int) $type->category_id === 25) {
+            } elseif ((int) $type->category_id === 25) {
                 $marketPrice = $this->currentWorkerOrePrice((int) $type->type_id, $regionId);
                 if ($marketPrice === null) {
                     $unpricedTypes[] = $item['name'] . ' (worker_ore has not published a complete refined value yet)';
@@ -288,6 +311,36 @@ final class AppraisalCalculator
         return DB::table('appraisal_payout_rules')
             ->where('type_id', $typeId)
             ->first();
+    }
+
+    /** Read the current usable buy price published by the daily NPC Price Worker. */
+    private function currentNpcPrice(int $typeId, int $depth = 1): ?array
+    {
+        $regionId = (string) config('buyback.npc_price_region_id', '10000016');
+        $source = (string) config('buyback.npc_price_source', 'esi-vellaine-5-2-concord-bureau')
+            . '-depth-' . max(1, $depth);
+
+        $snapshot = DB::table('market_price_current')
+            ->where('type_id', $typeId)
+            ->where('region_id', $regionId)
+            ->where('source', $source)
+            ->whereNotNull('buy_price')
+            ->where('buy_price', '>', 0)
+            ->where(function ($query) {
+                $query->whereNull('buy_depth_null_count')
+                    ->orWhere('buy_depth_null_count', 0);
+            })
+            ->orderByDesc('buy_observed_at')
+            ->first(['buy_price', 'buy_observed_at']);
+
+        if (!$snapshot) {
+            return null;
+        }
+
+        return [
+            'price' => (float) $snapshot->buy_price,
+            'observed_at' => $snapshot->buy_observed_at,
+        ];
     }
 
     /** Read the current usable Jita buy price for this configured depth from market_price_current. */
