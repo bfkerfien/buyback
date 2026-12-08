@@ -76,7 +76,7 @@
             <a href="{{ route('dashboard', ['tab' => 'tab-ore-refining']) }}">Ore Refining</a>
             <a href="{{ route('dashboard', ['tab' => 'tab-marketbaiters']) }}" @if(request()->routeIs('dashboard') && request('tab') === 'tab-marketbaiters') aria-current="page" @endif>Comparison Tool</a>
             <a href="{{ route('dashboard', ['tab' => 'tab-admin']) }}">Admin</a>
-            <a href="{{ route('dashboard', ['tab' => 'tab-admin-tools']) }}">Admin Tools</a>
+            <a href="{{ route('dashboard', ['tab' => 'tab-admin-tools']) }}">Site Admin</a>
             <a href="{{ route('dashboard', ['tab' => 'tab-admin-contracts']) }}" @if(request()->routeIs('dashboard') && request('tab') === 'tab-admin-contracts') aria-current="page" @endif>Outstanding Contracts</a>
         </nav>
     @endif
