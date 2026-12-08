@@ -30,6 +30,11 @@ class RefreshJitaPrices extends Command
             return self::FAILURE;
         }
 
+        if (!$this->option('worker-npc-price') && array_intersect($typeIds, range(19400, 19422))) {
+            $this->error('Overseer Personal Effects are excluded from Jita pricing. Use --worker-npc-price to refresh their NPC buy prices.');
+            return self::FAILURE;
+        }
+
         if ($this->option('worker-npc-price')) {
             if ($typeIds) {
                 $this->error('Use --worker-npc-price by itself, without explicit type IDs.');
@@ -324,6 +329,10 @@ class RefreshJitaPrices extends Command
             ->whereIn('t.type_id', array_keys($prices))
             ->pluck('t.type_id')->map(fn ($id) => (int) $id)->flip();
         foreach ($prices as $typeId => $price) {
+            // Overseer's Personal Effects are priced exclusively by worker_npc_price.
+            if ((int) $typeId >= 19400 && (int) $typeId <= 19422) {
+                continue;
+            }
             if ($oreTypeIds->has((int) $typeId)) {
                 continue;
             }
