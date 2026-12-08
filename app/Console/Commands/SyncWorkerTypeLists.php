@@ -143,6 +143,7 @@ class SyncWorkerTypeLists extends Command
         if ($npcPriceRows) {
             DB::table('worker_npc_price')->upsert($npcPriceRows, ['type_id'], ['item_name', 'updated_at']);
         }
+        DB::table('worker_npc_price')->whereNotIn('type_id', $npcPriceTypeIds)->delete();
         if ($npcPriceItems->count() !== count($npcPriceTypeIds)) {
             $this->warn('NPC Price Worker list contains ' . $npcPriceItems->count() . ' of 23 expected Overseer item types; verify the imported published EVE SDE.');
         }
