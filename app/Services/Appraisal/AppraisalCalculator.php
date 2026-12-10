@@ -268,7 +268,7 @@ final class AppraisalCalculator
         return [
             'lines' => $lines,
             'gross_value' => $gross,
-            'fees' => max(0, round($gross - $payout, 2)),
+            'fees' => round($gross - $payout, 2),
             'payout_value' => $payout,
             'price_side' => $side,
             'payout_percent' => $gross > 0 ? round(($payout / $gross) * 100, 2) : 0,
